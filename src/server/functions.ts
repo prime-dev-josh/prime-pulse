@@ -1,16 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
-	addSkip,
-	deleteTemplate,
+	listCeoYearMarks,
 	listTemplates,
-	listUpcoming,
-	removeSkip,
 	saveTemplate,
+	setTemplateEnabled,
 } from "#/server/primepulse";
 import {
-	deleteTemplateSchema,
+	ceoYearMarksSchema,
 	saveTemplateSchema,
-	sendSkipSchema,
+	setTemplateEnabledSchema,
 } from "#/server/schemas";
 
 function parseInput<T>(
@@ -49,10 +47,6 @@ export const getTemplates = createServerFn({ method: "GET" }).handler(
 	async () => listTemplates(),
 );
 
-export const getUpcoming = createServerFn({ method: "GET" }).handler(async () =>
-	listUpcoming(),
-);
-
 export const saveEmailTemplate = createServerFn({ method: "POST" })
 	.validator((input: unknown) => {
 		const data = parseInput(saveTemplateSchema, input);
@@ -63,23 +57,15 @@ export const saveEmailTemplate = createServerFn({ method: "POST" })
 		return { ok: true };
 	});
 
-export const removeEmailTemplate = createServerFn({ method: "POST" })
-	.validator((input: unknown) => parseInput(deleteTemplateSchema, input))
+export const setEmailTemplateEnabled = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(setTemplateEnabledSchema, input))
 	.handler(async ({ data }) => {
-		await deleteTemplate(data.id);
+		await setTemplateEnabled(data);
 		return { ok: true };
 	});
 
-export const skipPerson = createServerFn({ method: "POST" })
-	.validator((input: unknown) => parseInput(sendSkipSchema, input))
-	.handler(async ({ data }) => {
-		await addSkip(data);
-		return { ok: true };
-	});
-
-export const undoSkip = createServerFn({ method: "POST" })
-	.validator((input: unknown) => parseInput(sendSkipSchema, input))
-	.handler(async ({ data }) => {
-		await removeSkip(data);
-		return { ok: true };
-	});
+export const getCeoYearMarks = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(ceoYearMarksSchema, input))
+	.handler(async ({ data }) =>
+		listCeoYearMarks(data.years, data.daysBeforeMonthStart),
+	);

@@ -1,7 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import {
+	type ReactNode,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { AppShell } from "#/components/app-shell";
-import { badgeVariants } from "#/components/ui/badge";
+import {
+	EmailBodyEditor,
+	type EmailBodyEditorHandle,
+} from "#/components/email-body-editor";
+import { EmailBodyPreview } from "#/components/email-body-preview";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -12,29 +23,41 @@ import {
 	formatTimestamp,
 	normalizeSendAt,
 } from "#/lib/dates";
-import { parseNotifyList } from "#/lib/notify";
-import { PLACEHOLDERS } from "#/lib/schedule";
-import type {
-	EmailTemplate,
-	MilestoneType,
-	TemplateKind,
-	UpcomingSend,
-} from "#/lib/types";
+import {
+	BODY_IMAGE_ACCEPT,
+	type BodyMedia,
+	isAllowedImageUrl,
+	mediaSrc,
+	pruneBodyMedia,
+	readBodyImageFile,
+} from "#/lib/email-body";
+import {
+	DEFAULT_CEO_EMAIL,
+	parseNotifyList,
+	ROLE_CC,
+	ROLE_CC_TOKENS,
+} from "#/lib/notify";
+import {
+	fillPlaceholders,
+	PLACEHOLDERS,
+	previewPlaceholders,
+} from "#/lib/schedule";
+import { actionErrorMessage, toastAction, toastError } from "#/lib/toast";
+import type { EmailTemplate, MilestoneType, TemplateKind } from "#/lib/types";
 import {
 	DEFAULT_ANNIVERSARY_YEARS,
 	DEFAULT_SEND_AT,
 	isCeoKind,
-	isMonthlyKind,
+	MILESTONE_BADGE,
 	TEMPLATE_KIND_COPY,
 } from "#/lib/types";
-import {
-	getTemplates,
-	getUpcoming,
-	removeEmailTemplate,
-	saveEmailTemplate,
-} from "#/server/functions";
-import { actionErrorMessage, toastAction, toastError } from "#/lib/toast";
 import { cn } from "#/lib/utils";
+import {
+	getCeoYearMarks,
+	getTemplates,
+	saveEmailTemplate,
+	setEmailTemplateEnabled,
+} from "#/server/functions";
 
 type FormState = {
 	id?: number;
@@ -47,52 +70,43 @@ type FormState = {
 	sendAt: string;
 	emailSubject: string;
 	emailBody: string;
-	enabled: boolean;
+	emailMedia: BodyMedia[];
 };
 
 const KINDS: TemplateKind[] = [
 	"employee_day_of",
 	"manager_monthly",
 	"ceo_anniversary",
-	"ceo_monthly",
 ];
 
 function defaultSubject(kind: TemplateKind) {
-	if (kind === "employee_day_of")
-		return "Happy {{milestoneType}}, {{firstName}}";
-	if (kind === "manager_monthly" || kind === "ceo_monthly")
-		return "Upcoming milestones in {{month}}";
-	return "{{employeeName}} is marking {{years}} years at Prime AE";
+	if (kind === "employee_day_of") return "Happy {{firstName}}";
+	if (kind === "manager_monthly") return "Upcoming milestones in {{month}}";
+	return "Year marks in {{month}}";
 }
 
 function defaultBody(kind: TemplateKind) {
 	if (kind === "employee_day_of") {
-		return "Hi {{firstName}},\n\nEveryone at Prime AE is wishing you a great {{milestoneType}} on {{date}}.\n\nThank you for being part of the team.";
+		return "Hi {{firstName}},\n\nEveryone at Prime AE is wishing you a great day on {{date}}.\n\nThank you for being part of the team.";
 	}
 	if (kind === "manager_monthly") {
 		return "Hi {{managerName}},\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
-	if (kind === "ceo_monthly") {
-		return "These teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}";
-	}
-	return "{{employeeName}} reaches {{years}} years with Prime AE on {{date}}.";
+	return "These teammates are marking year anniversaries in {{month}}:\n\n{{employeeList}}";
 }
 
 function emptyForm(kind: TemplateKind = "employee_day_of"): FormState {
 	return {
 		name: "",
 		kind,
-		milestoneTypes:
-			kind === "ceo_anniversary"
-				? ["anniversary"]
-				: ["anniversary", "birthday"],
+		milestoneTypes: [],
 		daysBeforeMonthStart: 14,
 		anniversaryYearsText: DEFAULT_ANNIVERSARY_YEARS.join(", "),
 		recipientText: "",
 		sendAt: DEFAULT_SEND_AT,
 		emailSubject: defaultSubject(kind),
 		emailBody: defaultBody(kind),
-		enabled: true,
+		emailMedia: [],
 	};
 }
 
@@ -119,69 +133,190 @@ function ordinal(value: number) {
 	return "th";
 }
 
+function employeeTypeLabel(types: MilestoneType[]) {
+	if (types.length === 1 && types[0] === "birthday") return "birthday";
+	if (types.length === 1 && types[0] === "anniversary")
+		return "work anniversary";
+	return "birthday or anniversary";
+}
+
+function templateBlurb(kind: TemplateKind, types: MilestoneType[]) {
+	if (kind === "employee_day_of") {
+		if (types[0] === "birthday")
+			return "Sent to the employee on their birthday.";
+		if (types[0] === "anniversary")
+			return "Sent to the employee on their work anniversary.";
+	}
+	if (kind === "manager_monthly") {
+		if (types[0] === "birthday")
+			return "Sent to each manager ahead of the month, listing upcoming birthdays.";
+		if (types[0] === "anniversary")
+			return "Sent to each manager ahead of the month, listing upcoming work anniversaries.";
+	}
+	return TEMPLATE_KIND_COPY[kind].blurb;
+}
+
+function monthLeadCopy(days: number) {
+	if (days === 0) return "on the first of the month";
+	return `${days} day${days === 1 ? "" : "s"} before the first of the month`;
+}
+
 function ruleSummary(template: EmailTemplate) {
-	const types = template.milestoneTypes.join(" and ");
 	const at = `at ${formatSendAt(template.sendAt)} ET`;
 	if (template.kind === "employee_day_of") {
-		return `To the employee, on the day of their ${types}, ${at}.`;
+		return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, ${at}.`;
 	}
-	if (isMonthlyKind(template.kind)) {
-		const lead =
-			template.daysBeforeMonthStart === 0
-				? "on the first of the month"
-				: `${template.daysBeforeMonthStart} day${template.daysBeforeMonthStart === 1 ? "" : "s"} before the first of the month`;
-		if (template.kind === "ceo_monthly") {
-			return `To the CEO, ${lead}, ${at}, for ${types} across the company in the coming month.`;
-		}
-		return `To each manager, ${lead}, ${at}, for ${types} in the coming month.`;
+	if (template.kind === "manager_monthly") {
+		const focus =
+			template.milestoneTypes.length === 1 &&
+			template.milestoneTypes[0] === "birthday"
+				? "birthdays"
+				: template.milestoneTypes.length === 1 &&
+						template.milestoneTypes[0] === "anniversary"
+					? "anniversaries"
+					: "birthdays and anniversaries";
+		return `To each manager, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, for ${focus} in the coming month.`;
 	}
-	return `To the CEO on ${yearsLabel(template.anniversaryYears)} work anniversaries, ${at}.`;
+	return `To the CEO, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, on ${yearsLabel(template.anniversaryYears)} work anniversaries in the coming month.`;
 }
 
-function copyName(name: string, existing: string[]) {
-	const taken = new Set(existing.map((item) => item.toLowerCase()));
-	const base = name.trim();
-	let candidate = `${base} copy`.slice(0, 200);
-	if (!taken.has(candidate.toLowerCase())) return candidate;
-	for (let index = 2; index < 100; index += 1) {
-		const suffix = ` copy ${index}`;
-		candidate = `${base.slice(0, 200 - suffix.length)}${suffix}`;
-		if (!taken.has(candidate.toLowerCase())) return candidate;
-	}
-	return candidate;
+function nextSendLine(template: EmailTemplate) {
+	if (!template.enabled) return "Paused.";
+	return `Sends at ${formatSendAt(template.sendAt)} ET`;
 }
 
-function nextSendLine(
-	template: EmailTemplate,
-	sends: UpcomingSend[] | undefined,
-) {
-	if (!template.enabled) return "Paused. No notes are scheduled.";
-	if (!sends) return "Checking the next send…";
-	const mine = sends.filter((send) => send.templateId === template.id);
-	if (!mine.length) return "No notes in this preview window.";
-	const next = mine[0];
-	const count = `${mine.length} note${mine.length === 1 ? "" : "s"}`;
-	return `Next ${formatDate(next.sendDate)} at ${formatSendAt(next.sendAt)} ET · ${count}`;
-}
-
-function templatePayload(template: EmailTemplate, enabled: boolean) {
-	return {
-		id: template.id,
-		name: template.name,
-		kind: template.kind,
-		milestoneTypes:
-			template.kind === "ceo_anniversary"
-				? (["anniversary"] as const)
-				: template.milestoneTypes,
-		daysBeforeMonthStart: template.daysBeforeMonthStart,
-		anniversaryYears:
-			template.kind === "ceo_anniversary" ? template.anniversaryYears : [],
-		recipientEmails: template.recipientEmails,
-		sendAt: normalizeSendAt(template.sendAt),
-		emailSubject: template.emailSubject,
-		emailBody: template.emailBody,
-		enabled,
-	};
+function TemplateCard({
+	template,
+	busy,
+	onEdit,
+	onSetEnabled,
+}: {
+	template: EmailTemplate;
+	busy: boolean;
+	onEdit: (template: EmailTemplate) => void;
+	onSetEnabled: (input: {
+		id: number;
+		enabled: boolean;
+		name: string;
+	}) => void;
+}) {
+	const copy = useRef<HTMLDivElement>(null);
+	const [panel, setPanel] = useState(0);
+	useLayoutEffect(() => {
+		const source = copy.current;
+		if (!source) return;
+		const sync = () => setPanel(source.offsetHeight);
+		sync();
+		const observer = new ResizeObserver(sync);
+		observer.observe(source);
+		return () => observer.disconnect();
+	}, []);
+	const accent = template.enabled ? "var(--brand-jade)" : "var(--brand-red)";
+	return (
+		<article
+			className="flex items-stretch overflow-hidden rounded-xl border shadow-sm transition-colors"
+			style={{
+				borderColor: accent,
+				backgroundColor: `color-mix(in srgb, ${accent} 22%, var(--card))`,
+			}}
+		>
+			<div ref={copy} className="min-w-0 flex-1 p-4">
+				<div className="flex flex-wrap items-center gap-2">
+					<h3 className="font-semibold text-[var(--sea-ink)]">
+						{template.name}
+					</h3>
+					{(template.kind === "employee_day_of" ||
+						template.kind === "manager_monthly") &&
+					template.milestoneTypes.length === 1 &&
+					template.milestoneTypes[0] ? (
+						<span
+							className={cn(
+								"inline-flex rounded-full px-2 py-0.5 text-xs font-medium",
+								MILESTONE_BADGE[template.milestoneTypes[0]].className,
+							)}
+						>
+							{MILESTONE_BADGE[template.milestoneTypes[0]].label}
+						</span>
+					) : null}
+				</div>
+				<p className="mt-1 text-sm">{template.emailSubject}</p>
+				<p className="mt-2 text-sm text-[var(--brand-indigo-light)]">
+					{ruleSummary(template)}
+				</p>
+				<p className="mt-1 text-sm font-medium text-[var(--brand-ink)]">
+					{nextSendLine(template)}
+				</p>
+				<div className="mt-4 flex items-center justify-between gap-3">
+					<p className="text-xs text-[var(--sea-ink-soft)]">
+						Updated {formatTimestamp(template.updatedAt)}
+					</p>
+					<Button size="sm" variant="outline" onClick={() => onEdit(template)}>
+						Edit
+					</Button>
+				</div>
+			</div>
+			<aside
+				aria-busy={busy}
+				style={{
+					width: panel,
+					borderColor: accent,
+					backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
+				}}
+				className="relative flex shrink-0 flex-col overflow-hidden border-l p-3"
+			>
+				<p
+					className="text-center text-xs font-semibold uppercase tracking-wide"
+					style={{ color: accent }}
+				>
+					{template.enabled ? "Active" : "Paused"}
+				</p>
+				<div className="absolute inset-x-3 bottom-3 flex h-[67%] min-h-0 flex-col gap-2">
+					<button
+						type="button"
+						aria-pressed={!template.enabled}
+						aria-label={`Pause ${template.name}`}
+						onClick={() => {
+							if (!template.enabled) return;
+							onSetEnabled({
+								id: template.id,
+								enabled: false,
+								name: template.name,
+							});
+						}}
+						className={cn(
+							"flex min-h-0 flex-1 w-full items-center justify-center rounded-xl border transition-colors [&_svg]:size-8",
+							template.enabled
+								? "border-[var(--line)] bg-card text-[var(--secondary-foreground)] hover:border-[var(--brand-red)]"
+								: "border-[var(--brand-red)] bg-[var(--brand-red)] text-white",
+						)}
+					>
+						<Pause className="fill-current" />
+					</button>
+					<button
+						type="button"
+						aria-pressed={template.enabled}
+						aria-label={`Turn on ${template.name}`}
+						onClick={() => {
+							if (template.enabled) return;
+							onSetEnabled({
+								id: template.id,
+								enabled: true,
+								name: template.name,
+							});
+						}}
+						className={cn(
+							"flex min-h-0 flex-1 w-full items-center justify-center rounded-xl border transition-colors [&_svg]:size-8",
+							template.enabled
+								? "border-[var(--brand-jade)] bg-[var(--brand-jade)] text-white"
+								: "border-[var(--line)] bg-card text-[var(--secondary-foreground)] hover:border-[var(--brand-jade)]",
+						)}
+					>
+						<Play className="fill-current" />
+					</button>
+				</div>
+			</aside>
+		</article>
+	);
 }
 
 export function TemplatesScreen() {
@@ -191,23 +326,20 @@ export function TemplatesScreen() {
 		queryFn: () => getTemplates(),
 		retry: false,
 	});
-	const upcoming = useQuery({
-		queryKey: ["upcoming"],
-		queryFn: () => getUpcoming(),
-		retry: false,
-	});
 	const [form, setForm] = useState<FormState>(emptyForm());
 	const [panel, setPanel] = useState<"list" | "form">("list");
+	const [imagePanel, setImagePanel] = useState(false);
+	const [imageUrl, setImageUrl] = useState("");
+	const bodyField = useRef<EmailBodyEditorHandle>(null);
 	const { emails, invalid } = parseNotifyList(form.recipientText);
 	const years = parseYears(form.anniversaryYearsText);
 	const canSave =
+		form.id != null &&
 		form.name.trim().length > 0 &&
 		form.emailSubject.trim().length > 0 &&
 		form.emailBody.trim().length > 0 &&
 		/^\d{2}:\d{2}$/.test(normalizeSendAt(form.sendAt)) &&
-		form.milestoneTypes.length > 0 &&
 		invalid.length === 0 &&
-		(!isCeoKind(form.kind) || emails.length > 0) &&
 		(form.kind !== "ceo_anniversary" || years.length > 0);
 
 	const grouped = useMemo(() => {
@@ -215,44 +347,89 @@ export function TemplatesScreen() {
 			employee_day_of: [],
 			manager_monthly: [],
 			ceo_anniversary: [],
-			ceo_monthly: [],
 		};
 		for (const template of templates.data ?? []) {
-			groups[template.kind].push(template);
+			groups[template.kind]?.push(template);
 		}
 		return groups;
 	}, [templates.data]);
 	const visibleTemplates = grouped[form.kind] ?? [];
+	const ceoMarks = useQuery({
+		queryKey: [
+			"ceo-year-marks",
+			years,
+			form.daysBeforeMonthStart,
+		],
+		queryFn: () =>
+			getCeoYearMarks({
+				data: {
+					years,
+					daysBeforeMonthStart: form.daysBeforeMonthStart,
+				},
+			}),
+		enabled: form.kind === "ceo_anniversary" && years.length > 0,
+		retry: false,
+	});
+	const preview = useMemo(() => {
+		const sample = previewPlaceholders(
+			form.kind,
+			formatDate,
+			form.milestoneTypes[0],
+		);
+		const values =
+			form.kind === "ceo_anniversary" && ceoMarks.data
+				? { ...sample, ...ceoMarks.data }
+				: sample;
+		const to = isCeoKind(form.kind)
+			? DEFAULT_CEO_EMAIL
+			: form.kind === "manager_monthly"
+				? "Manager (ADP reports-to)"
+				: "Employee work email";
+		const cc = isCeoKind(form.kind)
+			? []
+			: [
+					...ROLE_CC.filter((item) => emails.includes(item.token)).map(
+						(item) => item.label,
+					),
+					...emails.filter((email) => !ROLE_CC_TOKENS.has(email)),
+				];
+		return {
+			to,
+			cc,
+			subject: fillPlaceholders(form.emailSubject, values),
+			body: fillPlaceholders(form.emailBody, values),
+		};
+	}, [
+		emails,
+		form.emailBody,
+		form.emailSubject,
+		form.kind,
+		form.milestoneTypes,
+		ceoMarks.data,
+	]);
 
 	async function refresh() {
 		await queryClient.invalidateQueries({ queryKey: ["templates"] });
-		await queryClient.invalidateQueries({ queryKey: ["upcoming"] });
 	}
 
 	const save = useMutation({
 		mutationFn: () =>
 			saveEmailTemplate({
 				data: {
-					id: form.id,
+					id: form.id!,
 					name: form.name.trim(),
 					kind: form.kind,
-					milestoneTypes:
-						form.kind === "ceo_anniversary"
-							? ["anniversary"]
-							: form.milestoneTypes,
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
 					anniversaryYears: form.kind === "ceo_anniversary" ? years : [],
-					recipientEmails: emails,
+					recipientEmails: isCeoKind(form.kind) ? [] : emails,
 					sendAt: normalizeSendAt(form.sendAt),
 					emailSubject: form.emailSubject.trim(),
 					emailBody: form.emailBody.trim(),
-					enabled: form.enabled,
+					emailMedia: pruneBodyMedia(form.emailBody, form.emailMedia),
 				},
 			}),
 		onSuccess: async () => {
-			toastAction(
-				form.id == null ? "Template saved." : "Template updated.",
-			);
+			toastAction("Template updated.");
 			setForm(emptyForm(form.kind));
 			setPanel("list");
 			await refresh();
@@ -262,72 +439,44 @@ export function TemplatesScreen() {
 		},
 	});
 
-	const toggleEnabled = useMutation({
-		mutationFn: ({
-			template,
-			enabled,
-		}: {
-			template: EmailTemplate;
-			enabled: boolean;
-		}) => saveEmailTemplate({ data: templatePayload(template, enabled) }),
-		onSuccess: async (_, { template, enabled }) => {
-			toastAction(
-				enabled
-					? `${template.name} is ready to use.`
-					: `${template.name} is paused.`,
+	const setEnabled = useMutation({
+		mutationFn: (input: { id: number; enabled: boolean; name: string }) =>
+			setEmailTemplateEnabled({
+				data: { id: input.id, enabled: input.enabled },
+			}),
+		onMutate: (input) => {
+			void queryClient.cancelQueries({ queryKey: ["templates"] });
+			const previousTemplates = queryClient.getQueryData<EmailTemplate[]>([
+				"templates",
+			]);
+			queryClient.setQueryData<EmailTemplate[]>(["templates"], (current) =>
+				current?.map((template) =>
+					template.id === input.id
+						? { ...template, enabled: input.enabled }
+						: template,
+				),
 			);
-			if (form.id === template.id) {
-				setForm((current) => ({ ...current, enabled }));
+			toastAction(
+				input.enabled ? `${input.name} is on.` : `${input.name} is paused.`,
+			);
+			return { previousTemplates };
+		},
+		onError: (error, _input, context) => {
+			if (context?.previousTemplates) {
+				queryClient.setQueryData(["templates"], context.previousTemplates);
 			}
-			await refresh();
+			toastError(actionErrorMessage(error, "Could not update that template"));
 		},
-		onError: (error) => {
-			toastError(actionErrorMessage(error, "Could not update this template"));
-		},
-	});
-
-	const remove = useMutation({
-		mutationFn: (id: number) => removeEmailTemplate({ data: { id } }),
-		onSuccess: async (_, id) => {
-			const name =
-				templates.data?.find((item) => item.id === id)?.name ?? "Template";
-			toastAction(`${name} removed.`);
-			if (form.id === id) {
-				setForm(emptyForm(form.kind));
-				setPanel("list");
-			}
-			await refresh();
-		},
-		onError: (error) => {
-			toastError(actionErrorMessage(error, "Could not remove the template"));
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: ["templates"] });
 		},
 	});
 
 	function showList(kind: TemplateKind = form.kind) {
 		setForm(emptyForm(kind));
+		setImagePanel(false);
+		setImageUrl("");
 		setPanel("list");
-	}
-
-	function startNew() {
-		setForm(emptyForm(form.kind));
-		setPanel("form");
-	}
-
-	function duplicate(template: EmailTemplate) {
-		const names = (templates.data ?? []).map((item) => item.name);
-		setForm({
-			name: copyName(template.name, names),
-			kind: template.kind,
-			milestoneTypes: template.milestoneTypes,
-			daysBeforeMonthStart: template.daysBeforeMonthStart,
-			anniversaryYearsText: template.anniversaryYears.join(", "),
-			recipientText: template.recipientEmails.join("\n"),
-			sendAt: normalizeSendAt(template.sendAt),
-			emailSubject: template.emailSubject,
-			emailBody: template.emailBody,
-			enabled: template.enabled,
-		});
-		setPanel("form");
 	}
 
 	function edit(template: EmailTemplate) {
@@ -342,35 +491,135 @@ export function TemplatesScreen() {
 			sendAt: normalizeSendAt(template.sendAt),
 			emailSubject: template.emailSubject,
 			emailBody: template.emailBody,
-			enabled: template.enabled,
+			emailMedia: template.emailMedia,
 		});
+		setImagePanel(false);
+		setImageUrl("");
 		setPanel("form");
 	}
 
-	function toggleType(type: MilestoneType) {
+	function insertToken(field: "emailSubject" | "emailBody", token: string) {
+		if (field === "emailBody") {
+			bodyField.current?.insertText(token);
+			return;
+		}
 		setForm((current) => {
-			const has = current.milestoneTypes.includes(type);
-			const milestoneTypes = has
-				? current.milestoneTypes.filter((item) => item !== type)
-				: [...current.milestoneTypes, type];
-			return { ...current, milestoneTypes };
+			const value = current[field];
+			const next = `${value}${value.endsWith(" ") || value.length === 0 ? "" : " "}${token}`;
+			return { ...current, [field]: next };
 		});
 	}
 
-	function insertToken(token: string) {
-		setForm((current) => ({
-			...current,
-			emailBody: `${current.emailBody}${current.emailBody.endsWith(" ") || current.emailBody.length === 0 ? "" : " "}${token}`,
-		}));
+	function chipClass(active = false) {
+		return cn(
+			"rounded-full border px-2 py-0.5 text-xs font-medium transition-colors",
+			active
+				? "border-[var(--prime-cta-bg)] bg-[var(--prime-cta-bg)] text-[var(--prime-cta-fg)]"
+				: "border-[var(--line)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:border-[var(--prime-cta-bg)]",
+		);
+	}
+
+	function tokenPills(field: "emailSubject" | "emailBody", extra?: ReactNode) {
+		const tokens = PLACEHOLDERS[form.kind].filter((item) => {
+			if (field !== "emailBody" && item.subject === false) return false;
+			if (item.when && !form.milestoneTypes.includes(item.when)) return false;
+			return true;
+		});
+		return (
+			<div className="flex flex-wrap gap-1">
+				{tokens.map((item) => (
+					<button
+						key={`${field}-${item.token}`}
+						type="button"
+						title={item.meaning}
+						className={chipClass()}
+						onClick={() => insertToken(field, item.token)}
+					>
+						{item.token}
+					</button>
+				))}
+				{extra}
+			</div>
+		);
+	}
+
+	function insertImageFromUrl() {
+		const url = imageUrl.trim();
+		if (!isAllowedImageUrl(url)) {
+			toastError("Paste an http or https image or GIF link");
+			return;
+		}
+		bodyField.current?.insertImage({
+			alt: "image",
+			token: url,
+			displaySrc: url,
+		});
+		setImageUrl("");
+		setImagePanel(false);
+	}
+
+	async function insertImageFiles(files: FileList | File[] | null) {
+		const list = files ? [...files] : [];
+		if (!list.length) return;
+		try {
+			const loaded = await Promise.all(list.map(readBodyImageFile));
+			setForm((current) => ({
+				...current,
+				emailMedia: [...current.emailMedia, ...loaded],
+			}));
+			for (const item of loaded) {
+				bodyField.current?.insertImage({
+					alt: item.name,
+					token: mediaSrc(item.id),
+					displaySrc: item.src,
+				});
+			}
+			setImagePanel(false);
+		} catch (error) {
+			toastError(actionErrorMessage(error, "Could not add that image"));
+		}
+	}
+
+	function insertRecipientToken(token: string) {
+		setForm((current) => {
+			const { emails } = parseNotifyList(current.recipientText);
+			if (emails.includes(token)) return current;
+			const next = current.recipientText.trim();
+			return {
+				...current,
+				recipientText: next ? `${next}\n${token}` : token,
+			};
+		});
+	}
+
+	function recipientPills() {
+		if (isCeoKind(form.kind)) return null;
+		const selected = new Set(emails);
+		return (
+			<div className="flex flex-wrap gap-1">
+				{ROLE_CC.map((item) => (
+					<button
+						key={item.token}
+						type="button"
+						title={item.meaning}
+						aria-pressed={selected.has(item.token)}
+						className={chipClass(selected.has(item.token))}
+						onClick={() => insertRecipientToken(item.token)}
+					>
+						{item.label}
+					</button>
+				))}
+			</div>
+		);
 	}
 
 	return (
 		<AppShell
 			heading="Email templates"
-			title="Write the notes Prime Pulse will send. Nothing is mailed yet; Upcoming shows who would get each one."
+			title="These notes are fixed: two employee notes, two manager reports, and CEO year marks. Edit the wording; nothing is mailed yet."
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-				<section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+				<section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 					{KINDS.map((kind) => (
 						<button
 							key={kind}
@@ -404,9 +653,6 @@ export function TemplatesScreen() {
 									{TEMPLATE_KIND_COPY[form.kind].blurb}
 								</p>
 							</div>
-							<Button type="button" onClick={startNew}>
-								New template
-							</Button>
 						</div>
 						<div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
 							{templates.isPending ? (
@@ -430,92 +676,22 @@ export function TemplatesScreen() {
 								visibleTemplates.length === 0 ? (
 									<div className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--brand-tint-25)] p-6 text-sm text-[var(--sea-ink-soft)]">
 										<p>
-											No {TEMPLATE_KIND_COPY[form.kind].label} templates yet.
+											Could not load the{" "}
+											{TEMPLATE_KIND_COPY[form.kind].label.toLowerCase()} notes.
 										</p>
-										<Button type="button" className="mt-4" onClick={startNew}>
-											New template
-										</Button>
 									</div>
 								) : (
 									visibleTemplates.map((template) => (
-										<article
+										<TemplateCard
 											key={template.id}
-											className="rounded-xl border border-[var(--line)] p-4 shadow-sm"
-										>
-											<div className="flex items-start justify-between gap-3">
-												<div>
-													<h3 className="font-semibold text-[var(--sea-ink)]">
-														{template.name}
-													</h3>
-													<p className="mt-1 text-sm">
-														{template.emailSubject}
-													</p>
-													<p className="mt-2 text-sm text-[var(--brand-indigo-light)]">
-														{ruleSummary(template)}
-													</p>
-													<p className="mt-1 text-sm font-medium text-[var(--brand-ink)]">
-														{nextSendLine(template, upcoming.data?.sends)}
-													</p>
-												</div>
-												<button
-													type="button"
-													aria-pressed={template.enabled}
-													aria-label={
-														template.enabled
-															? `Pause ${template.name}`
-															: `Turn on ${template.name}`
-													}
-													disabled={
-														toggleEnabled.isPending &&
-														toggleEnabled.variables?.template.id ===
-															template.id
-													}
-													onClick={() =>
-														toggleEnabled.mutate({
-															template,
-															enabled: !template.enabled,
-														})
-													}
-													className={cn(
-														badgeVariants({
-															variant: template.enabled ? "saved" : "outline",
-														}),
-														"cursor-pointer dark:hover:opacity-90",
-													)}
-												>
-													{template.enabled ? "Ready to use" : "Paused"}
-												</button>
-											</div>
-											<div className="mt-4 flex items-center justify-between gap-3">
-												<p className="text-xs text-[var(--sea-ink-soft)]">
-													Updated {formatTimestamp(template.updatedAt)}
-												</p>
-												<div className="flex gap-2">
-													<Button
-														size="sm"
-														variant="outline"
-														onClick={() => duplicate(template)}
-													>
-														Duplicate
-													</Button>
-													<Button
-														size="sm"
-														variant="outline"
-														onClick={() => edit(template)}
-													>
-														Edit
-													</Button>
-													<Button
-														size="sm"
-														variant="ghost"
-														disabled={remove.isPending}
-														onClick={() => remove.mutate(template.id)}
-													>
-														Remove
-													</Button>
-												</div>
-											</div>
-										</article>
+											template={template}
+											busy={
+												setEnabled.isPending &&
+												setEnabled.variables?.id === template.id
+											}
+											onEdit={edit}
+											onSetEnabled={(input) => setEnabled.mutate(input)}
+										/>
 									))
 								)
 							) : null}
@@ -529,195 +705,230 @@ export function TemplatesScreen() {
 							if (canSave && !save.isPending) save.mutate();
 						}}
 					>
-						<div className="min-h-0 flex-1 space-y-4 overflow-auto p-5">
-							<div>
-								<h2 className="text-2xl font-semibold text-[var(--brand-ink)]">
-									{form.id == null ? "New template" : "Edit template"}
-								</h2>
-								<p className="mt-1 text-sm text-[var(--sea-ink-soft)]">
-									{TEMPLATE_KIND_COPY[form.kind].blurb}
-								</p>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="template-name">Name</Label>
-								<Input
-									id="template-name"
-									value={form.name}
-									onChange={(event) =>
-										setForm({ ...form, name: event.target.value })
-									}
-									className="bg-card"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="send-at">Send at</Label>
-								<Input
-									id="send-at"
-									type="time"
-									step={60}
-									value={form.sendAt}
-									onChange={(event) =>
-										setForm({
-											...form,
-											sendAt: normalizeSendAt(event.target.value),
-										})
-									}
-									className="max-w-48 bg-card"
-									required
-								/>
-								<p className="text-xs text-[var(--sea-ink-soft)]">
-									Time of day in Eastern Time. The note goes out at this time on
-									the send date.
-								</p>
-							</div>
-							{form.kind !== "ceo_anniversary" ? (
-								<fieldset className="space-y-2">
-									<legend className="text-sm font-medium">Milestones</legend>
-									{(["birthday", "anniversary"] as const).map((type) => (
-										<label
-											key={type}
-											className="flex items-center gap-2 text-sm capitalize"
-										>
-											<input
-												type="checkbox"
-												className="size-4 accent-[var(--brand-indigo)]"
-												checked={form.milestoneTypes.includes(type)}
-												onChange={() => toggleType(type)}
-											/>
-											{type}
-										</label>
-									))}
-								</fieldset>
-							) : null}
-							{isMonthlyKind(form.kind) ? (
-								<div className="space-y-2">
-									<Label htmlFor="lead-days">
-										Send this many days before the first of the month
+						<div className="grid min-h-0 flex-1 lg:grid-cols-2">
+							<div className="min-h-0 space-y-4 overflow-auto p-5">
+								<div className="space-y-1">
+									<Label htmlFor="template-name" className="sr-only">
+										Name
 									</Label>
 									<Input
-										id="lead-days"
-										type="number"
-										min={0}
-										max={28}
-										value={form.daysBeforeMonthStart}
+										id="template-name"
+										value={form.name}
 										onChange={(event) =>
-											setForm({
-												...form,
-												daysBeforeMonthStart: Number(event.target.value) || 0,
-											})
+											setForm({ ...form, name: event.target.value })
 										}
-										className="bg-card"
+										className="h-auto border-0 bg-transparent px-0 text-2xl font-semibold shadow-none focus-visible:ring-0"
 									/>
-									<p className="text-xs text-[var(--sea-ink-soft)]">
-										14 means the December report goes out on November 17. 0
-										sends on the first of the month.
+									<p className="text-sm text-[var(--sea-ink-soft)]">
+										{templateBlurb(form.kind, form.milestoneTypes)}
 									</p>
 								</div>
-							) : null}
-							{form.kind === "ceo_anniversary" ? (
-								<div className="space-y-2">
-									<Label htmlFor="year-marks">Year marks</Label>
+								<div className="grid gap-3 sm:grid-cols-2">
+									<div className="space-y-1.5">
+										<Label htmlFor="send-at">Time (ET)</Label>
+										<Input
+											id="send-at"
+											type="time"
+											step={60}
+											value={form.sendAt}
+											onChange={(event) =>
+												setForm({
+													...form,
+													sendAt: normalizeSendAt(event.target.value),
+												})
+											}
+											className="bg-card"
+											required
+										/>
+									</div>
+									{form.kind === "employee_day_of" ? null : (
+										<div className="space-y-1.5">
+											<Label htmlFor="lead-days">Days before month</Label>
+											<Input
+												id="lead-days"
+												type="number"
+												min={0}
+												max={28}
+												value={form.daysBeforeMonthStart}
+												onChange={(event) =>
+													setForm({
+														...form,
+														daysBeforeMonthStart:
+															Number(event.target.value) || 0,
+													})
+												}
+												className="bg-card"
+											/>
+										</div>
+									)}
+									{form.kind === "ceo_anniversary" ? (
+										<div className="space-y-1.5 sm:col-span-2">
+											<Label htmlFor="year-marks">Year marks</Label>
+											<Input
+												id="year-marks"
+												value={form.anniversaryYearsText}
+												onChange={(event) =>
+													setForm({
+														...form,
+														anniversaryYearsText: event.target.value,
+													})
+												}
+												placeholder="1, 5, 10, 15, 20, 25, 30"
+												className="bg-card"
+											/>
+										</div>
+									) : null}
+								</div>
+								{isCeoKind(form.kind) ? null : (
+									<div className="space-y-1.5">
+										<Label htmlFor="recipients">CC</Label>
+										{recipientPills()}
+										<Textarea
+											id="recipients"
+											value={form.recipientText}
+											onChange={(event) =>
+												setForm({
+													...form,
+													recipientText: event.target.value,
+												})
+											}
+											placeholder="optional extra addresses"
+											className="min-h-16 bg-card"
+										/>
+										{invalid.length > 0 ? (
+											<p className="text-xs text-destructive">
+												Not an email: {invalid.join(", ")}
+											</p>
+										) : null}
+									</div>
+								)}
+								<div className="space-y-1.5">
+									<Label htmlFor="template-subject">Subject</Label>
+									{tokenPills("emailSubject")}
 									<Input
-										id="year-marks"
-										value={form.anniversaryYearsText}
+										id="template-subject"
+										value={form.emailSubject}
 										onChange={(event) =>
-											setForm({
-												...form,
-												anniversaryYearsText: event.target.value,
-											})
+											setForm({ ...form, emailSubject: event.target.value })
 										}
-										placeholder="1, 5, 10, 15, 20, 25, 30"
 										className="bg-card"
 									/>
-									<p className="text-xs text-[var(--sea-ink-soft)]">
-										The CEO note sends only on these work-anniversary years.
-									</p>
 								</div>
-							) : null}
-							<div className="space-y-2">
-								<Label htmlFor="recipients">
-									{isCeoKind(form.kind)
-										? "CEO email"
-										: form.kind === "manager_monthly"
-											? "Extra recipients"
-											: "CC"}
-								</Label>
-								<Textarea
-									id="recipients"
-									value={form.recipientText}
-									onChange={(event) =>
-										setForm({ ...form, recipientText: event.target.value })
-									}
-									placeholder={
-										isCeoKind(form.kind)
-											? "ceo@primeae.com"
-											: "optional extra addresses"
-									}
-									className="min-h-20 bg-card"
-								/>
-								<p className="text-xs text-[var(--sea-ink-soft)]">
-									{form.kind === "employee_day_of"
-										? "The employee work email is always To. These addresses are copied."
-										: form.kind === "manager_monthly"
-											? "Each manager is To, from ADP reports-to. These addresses are copied on every report."
-											: form.kind === "ceo_monthly"
-												? "Required. One digest covering the whole company. One address per line."
-												: "Required. One address per line."}
-								</p>
-								{invalid.length > 0 ? (
-									<p className="text-xs text-destructive">
-										Not an email: {invalid.join(", ")}
-									</p>
-								) : null}
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="template-subject">Subject</Label>
-								<Input
-									id="template-subject"
-									value={form.emailSubject}
-									onChange={(event) =>
-										setForm({ ...form, emailSubject: event.target.value })
-									}
-									className="bg-card"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="template-body">Body</Label>
-								<div className="flex flex-wrap gap-1">
-									{PLACEHOLDERS[form.kind].map((item) => (
+								<div className="space-y-1.5">
+									<Label htmlFor="template-body">Body</Label>
+									{tokenPills(
+										"emailBody",
 										<button
-											key={item.token}
 											type="button"
-											title={item.meaning}
-											className="rounded-full border border-[var(--line)] px-2 py-0.5 text-xs text-[var(--brand-indigo)] hover:border-[var(--brand-orange)]"
-											onClick={() => insertToken(item.token)}
+											aria-pressed={imagePanel}
+											title="Insert an image or GIF into the body"
+											className={chipClass(imagePanel)}
+											onClick={() => setImagePanel((open) => !open)}
 										>
-											{item.token}
-										</button>
-									))}
+											Image / GIF
+										</button>,
+									)}
+									{imagePanel ? (
+										<div className="flex flex-col gap-2 rounded-md border border-[var(--line)] bg-[var(--brand-tint-25)] p-2 sm:flex-row sm:items-center">
+											<Input
+												type="url"
+												value={imageUrl}
+												onChange={(event) => setImageUrl(event.target.value)}
+												onKeyDown={(event) => {
+													if (event.key === "Enter") {
+														event.preventDefault();
+														insertImageFromUrl();
+													}
+												}}
+												placeholder="https://… image or GIF"
+												aria-label="Image or GIF URL"
+												className="bg-card"
+											/>
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												className="shrink-0"
+												onClick={insertImageFromUrl}
+											>
+												Insert URL
+											</Button>
+											<Label
+												htmlFor="template-body-image"
+												className={`${chipClass()} cursor-pointer`}
+											>
+												Choose file
+											</Label>
+											<input
+												id="template-body-image"
+												type="file"
+												accept={BODY_IMAGE_ACCEPT}
+												multiple
+												className="sr-only"
+												onChange={(event) => {
+													void insertImageFiles(event.target.files);
+													event.target.value = "";
+												}}
+											/>
+										</div>
+									) : null}
+									<EmailBodyEditor
+										id="template-body"
+										ref={bodyField}
+										value={form.emailBody}
+										media={form.emailMedia}
+										onChange={(emailBody) =>
+											setForm((current) => ({ ...current, emailBody }))
+										}
+										onFiles={(files) => void insertImageFiles(files)}
+									/>
+									<p className="text-xs text-[var(--sea-ink-soft)]">
+										GIFs play in the body. Drag the orange corner to resize.
+									</p>
 								</div>
-								<Textarea
-									id="template-body"
-									value={form.emailBody}
-									onChange={(event) =>
-										setForm({ ...form, emailBody: event.target.value })
-									}
-									className="min-h-40 bg-card"
-								/>
 							</div>
+							<aside className="flex min-h-0 flex-col overflow-hidden border-t border-[var(--line)] bg-[var(--brand-tint-25)] lg:border-t-0 lg:border-l">
+								<div className="shrink-0 border-b border-[var(--line)] px-5 py-3">
+									<h3 className="text-sm font-semibold text-[var(--brand-ink)]">
+										Preview
+									</h3>
+									<p className="mt-0.5 text-xs text-[var(--sea-ink-soft)]">
+										{form.kind === "ceo_anniversary"
+											? "Everyone marking a chosen year in the coming month. Nothing is sent."
+											: "Sample wording. Nothing is sent."}
+									</p>
+								</div>
+								<div className="min-h-0 flex-1 space-y-3 overflow-auto p-5">
+									<div className="space-y-1 text-sm">
+										<p>
+											<span className="mr-2 text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+												To
+											</span>
+											{preview.to}
+										</p>
+										{preview.cc.length ? (
+											<p>
+												<span className="mr-2 text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+													Cc
+												</span>
+												{preview.cc.join(", ")}
+											</p>
+										) : null}
+									</div>
+									<div className="rounded-lg border border-[var(--line)] bg-card p-4 shadow-sm">
+										<p className="font-semibold text-[var(--brand-ink)]">
+											{preview.subject || "Subject"}
+										</p>
+										<EmailBodyPreview
+											body={preview.body}
+											media={form.emailMedia}
+											className="mt-3"
+										/>
+									</div>
+								</div>
+							</aside>
 						</div>
-						<div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-[var(--line)] bg-card px-5 py-4">
-							<label className="mr-auto flex items-center gap-2 text-sm">
-								<input
-									type="checkbox"
-									className="size-4 accent-[var(--brand-indigo)]"
-									checked={form.enabled}
-									onChange={(event) =>
-										setForm({ ...form, enabled: event.target.checked })
-									}
-								/>
-								Use this template in Upcoming
-							</label>
+						<div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] bg-card px-5 py-4">
 							<div className="flex gap-2">
 								<Button
 									type="button"

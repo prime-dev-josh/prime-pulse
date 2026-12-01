@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { PulseScreen } from "#/components/pulse-screen";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/")({
-	component: PulseScreen,
+	beforeLoad: () => {
+		throw redirect({ to: "/templates" });
+	},
 });

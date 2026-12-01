@@ -11,12 +11,15 @@
 	--brand-orange: #f15d2a;
 	--brand-orange-dark: #ce451d;
 	--brand-indigo: #24338a;
+	--brand-indigo-fg: var(--brand-indigo);
 	--brand-indigo-light: #5462ad;
 	--brand-dark: #231b4b;
 	--brand-ink: #231b4b;
 	--brand-tint: #cecedc;
 	--brand-tint-50: #e7e7ee;
 	--brand-tint-25: #f1f3f7;
+	--brand-jade: #00ad72;
+	--brand-red: #d13438;
 
 	--sea-ink: var(--brand-ink);
 	--sea-ink-soft: var(--brand-indigo-light);
@@ -62,6 +65,7 @@
 .dark {
 	color-scheme: dark;
 	--brand-ink: #f3f1fa;
+	--brand-indigo-fg: #a8b2dc;
 	--brand-indigo-light: #a8b2dc;
 	--brand-tint: #5a547c;
 	--brand-tint-50: #322c64;
@@ -157,7 +161,17 @@ html[data-prime-theme="prime-dark"] {
 html[data-prime-theme="classic-dark"] {
 	--bg-base: #1f1f1f;
 	--card: #292929;
+	--card-foreground: #ffffff;
 	--popover: #292929;
+	--secondary: #3a3a3a;
+	--secondary-foreground: #f4f4f4;
+	--muted: #3a3a3a;
+	--muted-foreground: #c8c8c8;
+	--brand-tint: #5c5c5c;
+	--brand-tint-50: #3a3a3a;
+	--brand-tint-25: #323232;
+	--line: rgba(255, 255, 255, 0.22);
+	--sea-ink-soft: #c8c8c8;
 }
 
 html[data-prime-theme="paper"] {
@@ -194,7 +208,7 @@ body {
 }
 
 a {
-	color: var(--brand-indigo);
+	color: var(--brand-indigo-fg);
 	text-decoration-color: color-mix(in srgb, var(--brand-orange) 55%, transparent);
 	text-decoration-thickness: 1px;
 	text-underline-offset: 2px;
