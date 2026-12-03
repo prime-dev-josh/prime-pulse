@@ -1,5 +1,5 @@
 import {
-  DefaultAzureCredential,
+  AzureCliCredential,
   ManagedIdentityCredential,
 } from "@azure/identity";
 import sql from "mssql";
@@ -38,10 +38,27 @@ function inAzure() {
   );
 }
 
+function tokenIdentity(token: string) {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(token.split(".")[1], "base64url").toString(),
+    ) as { upn?: string; unique_name?: string; appid?: string; oid?: string };
+    return (
+      payload.upn ||
+      payload.unique_name ||
+      payload.appid ||
+      payload.oid ||
+      "unknown"
+    );
+  } catch {
+    return "unknown";
+  }
+}
+
 async function accessToken() {
   const cred = inAzure()
     ? new ManagedIdentityCredential({ clientId: process.env.AZURE_CLIENT_ID })
-    : new DefaultAzureCredential();
+    : new AzureCliCredential();
   const token = await cred.getToken(TOKEN_SCOPE);
   if (!token?.token) throw new Error("No Azure SQL access token");
   return token;
@@ -92,7 +109,10 @@ async function connect(): Promise<SqlPool> {
     }
   }
   const reason = last instanceof Error ? last.message : "unknown error";
-  throw new Error(`Could not connect to Azure SQL ${DATABASE}. ${reason}`);
+  const identity = tokenIdentity(token.token);
+  throw new Error(
+    `Could not connect to Azure SQL ${DATABASE} as ${identity}. ${reason}`,
+  );
 }
 
 export async function sqlPool(): Promise<SqlPool> {
