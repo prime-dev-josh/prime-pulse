@@ -78,6 +78,8 @@ function uniqueEmails(values: Array<string | null | undefined>) {
 }
 
 export const DEFAULT_CEO_EMAIL = "kbergman@primeeng.com";
+export const DEFAULT_LOCATION_EMAIL = "jen.allenjohns@primeeng.com";
+export const DEFAULT_LOCATION_RECIPIENT = "Jennifer Marie Allen-Johns";
 
 export function resolveCeoEmails(
 	employees: EmployeeRow[],

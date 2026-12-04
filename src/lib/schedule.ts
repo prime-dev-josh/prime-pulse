@@ -1,3 +1,4 @@
+import { stateName } from "#/lib/offices";
 import type { EmployeeRow, MilestoneType, TemplateKind } from "#/lib/types";
 
 const COMPANY_ZONE = "America/New_York";
@@ -31,11 +32,34 @@ export const PLACEHOLDERS: Record<
 		},
 		{ token: "{{count}}", meaning: "How many people are listed" },
 	],
-	ceo_anniversary: [
-		{ token: "{{month}}", meaning: "The month of the year marks" },
+	bll_monthly: [
+		{
+			token: "{{leaderName}}",
+			meaning: "The business line leader's name",
+		},
+		{ token: "{{month}}", meaning: "The month being reported" },
 		{
 			token: "{{employeeList}}",
-			meaning: "Every year mark that month: name, years, date, and office",
+			meaning: "Each person's name, date, type, and work office",
+			subject: false,
+		},
+		{ token: "{{count}}", meaning: "How many people are listed" },
+	],
+	location_monthly: [
+		{ token: "{{state}}", meaning: "The work state for this report" },
+		{ token: "{{month}}", meaning: "The month being reported" },
+		{
+			token: "{{employeeList}}",
+			meaning: "Each person in that state: name, date, type, and work office",
+			subject: false,
+		},
+		{ token: "{{count}}", meaning: "How many people are listed" },
+	],
+	ceo_anniversary: [
+		{ token: "{{month}}", meaning: "The month of the milestones" },
+		{
+			token: "{{employeeList}}",
+			meaning: "Every milestone that month: name, years, date, and office",
 			subject: false,
 		},
 		{ token: "{{count}}", meaning: "How many people are listed" },
@@ -122,7 +146,11 @@ export function addDays(iso: string, days: number) {
 	const date = new Date(
 		Date.UTC(parsed.year, parsed.month - 1, parsed.day + days),
 	);
-	return toIso(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+	return toIso(
+		date.getUTCFullYear(),
+		date.getUTCMonth() + 1,
+		date.getUTCDate(),
+	);
 }
 
 export function yearsOn(sourceIso: string | null, onIso: string) {
@@ -165,7 +193,11 @@ export function nextCeoMonth(leadDays: number, fromIso = todayIso()) {
 			year += 1;
 		}
 	}
-	return { year: from.year, month: from.month, monthStart: toIso(from.year, from.month, 1) };
+	return {
+		year: from.year,
+		month: from.month,
+		monthStart: toIso(from.year, from.month, 1),
+	};
 }
 
 export function employeeListText(
@@ -218,19 +250,88 @@ export function ceoYearMarks(
 			officeName: employee.officeName,
 		});
 	}
-	people.sort((a, b) => a.date.localeCompare(b.date) || a.displayName.localeCompare(b.displayName));
+	people.sort(
+		(a, b) =>
+			a.date.localeCompare(b.date) ||
+			a.displayName.localeCompare(b.displayName),
+	);
 	const first = people[0];
 	return {
 		month: monthLabel(target.year, target.month),
 		count: people.length,
 		employeeList: people.length
 			? employeeListText(people, formatDate)
-			: "(No year marks in this month.)",
+			: "(No milestones in this month.)",
 		employeeName: first?.displayName ?? "",
 		firstName: first ? firstName(first.displayName) : "",
 		date: first ? formatDate(first.date) : "",
 		years: first?.years ?? "",
 		office: first?.officeName ?? "",
+	};
+}
+
+export type LocationPreviewValues = {
+	state: string;
+	month: string;
+	count: number;
+	employeeList: string;
+};
+
+export function locationMonthMarks(
+	employees: EmployeeRow[],
+	stateCode: string,
+	milestoneType: MilestoneType,
+	formatDate: (iso: string) => string,
+	leadDays = 14,
+	fromIso = todayIso(),
+): LocationPreviewValues {
+	const wanted = stateCode.trim().toUpperCase();
+	const target = nextCeoMonth(leadDays, fromIso);
+	const label = stateName(wanted) ?? wanted;
+	const people: Array<{
+		displayName: string;
+		date: string;
+		years: number | null;
+		officeName: string | null;
+		milestoneType: MilestoneType;
+	}> = [];
+	for (const employee of employees) {
+		const state = employee.officeState?.trim().toUpperCase();
+		if (state !== wanted) continue;
+		const source =
+			milestoneType === "birthday"
+				? employee.birthDate
+				: employee.anniversaryDate;
+		const parsed = parseIso(source);
+		if (!parsed || parsed.month !== target.month) continue;
+		const date = toIso(
+			target.year,
+			parsed.month,
+			clampDay(target.year, parsed.month, parsed.day),
+		);
+		const years =
+			milestoneType === "anniversary" ? yearsOn(source, date) : null;
+		people.push({
+			displayName: employee.displayName,
+			date,
+			years,
+			officeName: employee.officeName,
+			milestoneType,
+		});
+	}
+	people.sort(
+		(a, b) =>
+			a.date.localeCompare(b.date) ||
+			a.displayName.localeCompare(b.displayName),
+	);
+	const noun = milestoneType === "birthday" ? "birthdays" : "anniversaries";
+	return {
+		state: label,
+		month: monthLabel(target.year, target.month),
+		count: people.length,
+		employeeList: people.length
+			? employeeListText(people, formatDate)
+			: `(No ${noun} in ${label} this month.)`,
 	};
 }
 
@@ -284,13 +385,23 @@ export function previewPlaceholders(
 	formatDate: (iso: string) => string,
 	milestoneType: MilestoneType = "birthday",
 ) {
-	if (kind === "manager_monthly") {
+	if (kind === "manager_monthly" || kind === "bll_monthly") {
 		return {
 			managerName: "Jordan Lee",
+			leaderName: "Morgan Blake",
 			month: "January 2027",
 			count: 2,
 			employeeList:
 				"• Alex Rivera — birthday January 12, 2027 · Virginia - Fairfax\n• Sam Ortiz — birthday January 20, 2027 · Ohio - Columbus",
+		};
+	}
+	if (kind === "location_monthly") {
+		return {
+			state: "Florida",
+			month: "January 2027",
+			count: 2,
+			employeeList:
+				"• Alex Rivera — birthday January 12, 2027 · Florida - Lake Worth\n• Sam Ortiz — birthday January 20, 2027 · Florida - Jacksonville (Headquarters)",
 		};
 	}
 	if (kind === "ceo_anniversary") {

@@ -12,7 +12,7 @@ import {
 	EmailBodyEditor,
 	type EmailBodyEditorHandle,
 } from "#/components/email-body-editor";
-import { EmailBodyPreview } from "#/components/email-body-preview";
+import { EmailPreviewFrame } from "#/components/email-preview-frame";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -33,6 +33,8 @@ import {
 } from "#/lib/email-body";
 import {
 	DEFAULT_CEO_EMAIL,
+	DEFAULT_LOCATION_EMAIL,
+	DEFAULT_LOCATION_RECIPIENT,
 	parseNotifyList,
 	ROLE_CC,
 	ROLE_CC_TOKENS,
@@ -48,12 +50,15 @@ import {
 	DEFAULT_ANNIVERSARY_YEARS,
 	DEFAULT_SEND_AT,
 	isCeoKind,
+	isFixedRecipientKind,
+	isMonthlyKind,
 	MILESTONE_BADGE,
 	TEMPLATE_KIND_COPY,
 } from "#/lib/types";
 import { cn } from "#/lib/utils";
 import {
 	getCeoYearMarks,
+	getLocationPreview,
 	getTemplates,
 	saveEmailTemplate,
 	setEmailTemplateEnabled,
@@ -76,13 +81,15 @@ type FormState = {
 const KINDS: TemplateKind[] = [
 	"employee_day_of",
 	"manager_monthly",
+	"bll_monthly",
+	"location_monthly",
 	"ceo_anniversary",
 ];
 
 function defaultSubject(kind: TemplateKind) {
 	if (kind === "employee_day_of") return "Happy {{firstName}}";
-	if (kind === "manager_monthly") return "Upcoming milestones in {{month}}";
-	return "Year marks in {{month}}";
+	if (isMonthlyKind(kind)) return "Upcoming milestones in {{month}}";
+	return "Milestones in {{month}}";
 }
 
 function defaultBody(kind: TemplateKind) {
@@ -92,7 +99,13 @@ function defaultBody(kind: TemplateKind) {
 	if (kind === "manager_monthly") {
 		return "Hi {{managerName}},\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
-	return "These teammates are marking year anniversaries in {{month}}:\n\n{{employeeList}}";
+	if (kind === "bll_monthly") {
+		return "Hi {{leaderName}},\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
+	}
+	if (kind === "location_monthly") {
+		return "Hi Jennifer,\n\nThese teammates in {{state}} have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
+	}
+	return "These teammates are marking milestones in {{month}}:\n\n{{employeeList}}";
 }
 
 function emptyForm(kind: TemplateKind = "employee_day_of"): FormState {
@@ -119,7 +132,7 @@ function parseYears(text: string) {
 }
 
 function yearsLabel(years: number[]) {
-	if (!years.length) return "No year marks";
+	if (!years.length) return "No milestones";
 	return years.map((year) => `${year}${ordinal(year)}`).join(", ");
 }
 
@@ -153,6 +166,18 @@ function templateBlurb(kind: TemplateKind, types: MilestoneType[]) {
 		if (types[0] === "anniversary")
 			return "Sent to each manager ahead of the month, listing upcoming work anniversaries.";
 	}
+	if (kind === "bll_monthly") {
+		if (types[0] === "birthday")
+			return "Sent to each business line leader ahead of the month, listing upcoming birthdays.";
+		if (types[0] === "anniversary")
+			return "Sent to each business line leader ahead of the month, listing upcoming work anniversaries.";
+	}
+	if (kind === "location_monthly") {
+		if (types[0] === "birthday")
+			return "Sent to Jennifer Marie Allen-Johns ahead of the month, one birthday report per state.";
+		if (types[0] === "anniversary")
+			return "Sent to Jennifer Marie Allen-Johns ahead of the month, one work-anniversary report per state.";
+	}
 	return TEMPLATE_KIND_COPY[kind].blurb;
 }
 
@@ -166,7 +191,7 @@ function ruleSummary(template: EmailTemplate) {
 	if (template.kind === "employee_day_of") {
 		return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, ${at}.`;
 	}
-	if (template.kind === "manager_monthly") {
+	if (isMonthlyKind(template.kind)) {
 		const focus =
 			template.milestoneTypes.length === 1 &&
 			template.milestoneTypes[0] === "birthday"
@@ -175,9 +200,16 @@ function ruleSummary(template: EmailTemplate) {
 						template.milestoneTypes[0] === "anniversary"
 					? "anniversaries"
 					: "birthdays and anniversaries";
-		return `To each manager, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, for ${focus} in the coming month.`;
+		if (template.kind === "location_monthly") {
+			return `To Jennifer Marie Allen-Johns, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, one report per state for ${focus} in the coming month.`;
+		}
+		const audience =
+			template.kind === "bll_monthly"
+				? "each business line leader"
+				: "each manager";
+		return `To ${audience}, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, for ${focus} in the coming month.`;
 	}
-	return `To the CEO, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, on ${yearsLabel(template.anniversaryYears)} work anniversaries in the coming month.`;
+	return `To the CEO, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, on ${yearsLabel(template.anniversaryYears)} milestones in the coming month.`;
 }
 
 function nextSendLine(template: EmailTemplate) {
@@ -190,15 +222,13 @@ function TemplateCard({
 	busy,
 	onEdit,
 	onSetEnabled,
+	className,
 }: {
 	template: EmailTemplate;
 	busy: boolean;
 	onEdit: (template: EmailTemplate) => void;
-	onSetEnabled: (input: {
-		id: number;
-		enabled: boolean;
-		name: string;
-	}) => void;
+	onSetEnabled: (input: { id: number; enabled: boolean; name: string }) => void;
+	className?: string;
 }) {
 	const copy = useRef<HTMLDivElement>(null);
 	const [panel, setPanel] = useState(0);
@@ -214,19 +244,22 @@ function TemplateCard({
 	const accent = template.enabled ? "var(--brand-jade)" : "var(--brand-red)";
 	return (
 		<article
-			className="flex items-stretch overflow-hidden rounded-xl border shadow-sm transition-colors"
+			className={cn(
+				"flex items-stretch overflow-hidden rounded-xl border shadow-sm transition-colors",
+				className,
+			)}
 			style={{
 				borderColor: accent,
 				backgroundColor: `color-mix(in srgb, ${accent} 22%, var(--card))`,
 			}}
 		>
-			<div ref={copy} className="min-w-0 flex-1 p-4">
+			<div ref={copy} className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
 				<div className="flex flex-wrap items-center gap-2">
-					<h3 className="font-semibold text-[var(--sea-ink)]">
+					<h3 className="text-xl font-semibold text-[var(--sea-ink)]">
 						{template.name}
 					</h3>
 					{(template.kind === "employee_day_of" ||
-						template.kind === "manager_monthly") &&
+						isMonthlyKind(template.kind)) &&
 					template.milestoneTypes.length === 1 &&
 					template.milestoneTypes[0] ? (
 						<span
@@ -240,13 +273,13 @@ function TemplateCard({
 					) : null}
 				</div>
 				<p className="mt-1 text-sm">{template.emailSubject}</p>
-				<p className="mt-2 text-sm text-[var(--brand-indigo-light)]">
+				<p className="mt-2 min-h-[3.75rem] text-sm leading-5 text-[var(--brand-indigo-light)]">
 					{ruleSummary(template)}
 				</p>
 				<p className="mt-1 text-sm font-medium text-[var(--brand-ink)]">
 					{nextSendLine(template)}
 				</p>
-				<div className="mt-4 flex items-center justify-between gap-3">
+				<div className="mt-auto flex items-center justify-between gap-3 pt-4">
 					<p className="text-xs text-[var(--sea-ink-soft)]">
 						Updated {formatTimestamp(template.updatedAt)}
 					</p>
@@ -346,6 +379,8 @@ export function TemplatesScreen() {
 		const groups: Record<TemplateKind, EmailTemplate[]> = {
 			employee_day_of: [],
 			manager_monthly: [],
+			bll_monthly: [],
+			location_monthly: [],
 			ceo_anniversary: [],
 		};
 		for (const template of templates.data ?? []) {
@@ -355,11 +390,7 @@ export function TemplatesScreen() {
 	}, [templates.data]);
 	const visibleTemplates = grouped[form.kind] ?? [];
 	const ceoMarks = useQuery({
-		queryKey: [
-			"ceo-year-marks",
-			years,
-			form.daysBeforeMonthStart,
-		],
+		queryKey: ["ceo-year-marks", years, form.daysBeforeMonthStart],
 		queryFn: () =>
 			getCeoYearMarks({
 				data: {
@@ -368,6 +399,22 @@ export function TemplatesScreen() {
 				},
 			}),
 		enabled: form.kind === "ceo_anniversary" && years.length > 0,
+		retry: false,
+	});
+	const locationMarks = useQuery({
+		queryKey: [
+			"location-preview",
+			form.milestoneTypes[0],
+			form.daysBeforeMonthStart,
+		],
+		queryFn: () =>
+			getLocationPreview({
+				data: {
+					milestoneType: form.milestoneTypes[0] ?? "birthday",
+					daysBeforeMonthStart: form.daysBeforeMonthStart,
+				},
+			}),
+		enabled: form.kind === "location_monthly",
 		retry: false,
 	});
 	const preview = useMemo(() => {
@@ -379,13 +426,19 @@ export function TemplatesScreen() {
 		const values =
 			form.kind === "ceo_anniversary" && ceoMarks.data
 				? { ...sample, ...ceoMarks.data }
-				: sample;
+				: form.kind === "location_monthly" && locationMarks.data
+					? { ...sample, ...locationMarks.data }
+					: sample;
 		const to = isCeoKind(form.kind)
 			? DEFAULT_CEO_EMAIL
-			: form.kind === "manager_monthly"
-				? "Manager (ADP reports-to)"
-				: "Employee work email";
-		const cc = isCeoKind(form.kind)
+			: form.kind === "location_monthly"
+				? `${DEFAULT_LOCATION_RECIPIENT} · ${DEFAULT_LOCATION_EMAIL}`
+				: form.kind === "manager_monthly"
+					? "Manager (ADP reports-to)"
+					: form.kind === "bll_monthly"
+						? "Business line leader (ADP reports-to chain)"
+						: "Employee work email";
+		const cc = isFixedRecipientKind(form.kind)
 			? []
 			: [
 					...ROLE_CC.filter((item) => emails.includes(item.token)).map(
@@ -406,6 +459,7 @@ export function TemplatesScreen() {
 		form.kind,
 		form.milestoneTypes,
 		ceoMarks.data,
+		locationMarks.data,
 	]);
 
 	async function refresh() {
@@ -421,7 +475,11 @@ export function TemplatesScreen() {
 					kind: form.kind,
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
 					anniversaryYears: form.kind === "ceo_anniversary" ? years : [],
-					recipientEmails: isCeoKind(form.kind) ? [] : emails,
+					recipientEmails: isCeoKind(form.kind)
+						? []
+						: form.kind === "location_monthly"
+							? [DEFAULT_LOCATION_EMAIL]
+							: emails,
 					sendAt: normalizeSendAt(form.sendAt),
 					emailSubject: form.emailSubject.trim(),
 					emailBody: form.emailBody.trim(),
@@ -593,7 +651,7 @@ export function TemplatesScreen() {
 	}
 
 	function recipientPills() {
-		if (isCeoKind(form.kind)) return null;
+		if (isFixedRecipientKind(form.kind)) return null;
 		const selected = new Set(emails);
 		return (
 			<div className="flex flex-wrap gap-1">
@@ -616,31 +674,38 @@ export function TemplatesScreen() {
 	return (
 		<AppShell
 			heading="Email templates"
-			title="These notes are fixed: two employee notes, two manager reports, and CEO year marks. Edit the wording; nothing is mailed yet."
+			title="These notes are fixed: two employee notes, two manager reports, two business line leader reports, two location reports, and CEO milestones. Edit the wording; nothing is mailed yet."
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-				<section className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-					{KINDS.map((kind) => (
-						<button
-							key={kind}
-							type="button"
-							aria-pressed={form.kind === kind}
-							onClick={() => showList(kind)}
-							className={`rounded-xl border p-4 text-left shadow-sm transition-colors ${
-								form.kind === kind
-									? "border-[var(--brand-orange)] bg-card"
-									: "border-[var(--line)] bg-card/80 hover:border-[var(--brand-indigo)]/40"
-							}`}
-						>
-							<p className="text-sm font-semibold text-[var(--brand-ink)]">
-								{TEMPLATE_KIND_COPY[kind].label}
-							</p>
-							<p className="mt-1 text-sm text-[var(--brand-indigo-light)]">
-								{TEMPLATE_KIND_COPY[kind].blurb}
-							</p>
-						</button>
-					))}
-				</section>
+				<nav className="shrink-0" aria-label="Template kinds">
+					<div
+						role="tablist"
+						className="flex rounded-xl border border-[var(--line)] bg-card p-1 shadow-sm"
+					>
+						{KINDS.map((kind) => {
+							const copy = TEMPLATE_KIND_COPY[kind];
+							const selected = form.kind === kind;
+							return (
+								<button
+									key={kind}
+									type="button"
+									role="tab"
+									aria-selected={selected}
+									title={copy.label}
+									onClick={() => showList(kind)}
+									className={cn(
+										"min-w-0 flex-1 rounded-lg px-2 py-2 text-center text-sm font-semibold transition-colors",
+										selected
+											? "bg-[var(--brand-orange)] text-white shadow-sm"
+											: "text-[var(--brand-ink)] hover:bg-[var(--brand-tint-25)]",
+									)}
+								>
+									<span className="block truncate">{copy.tab}</span>
+								</button>
+							);
+						})}
+					</div>
+				</nav>
 
 				{panel === "list" ? (
 					<section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-card shadow-sm">
@@ -654,7 +719,7 @@ export function TemplatesScreen() {
 								</p>
 							</div>
 						</div>
-						<div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
+						<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
 							{templates.isPending ? (
 								<p className="text-sm text-[var(--sea-ink-soft)]">
 									Loading templates…
@@ -685,6 +750,7 @@ export function TemplatesScreen() {
 										<TemplateCard
 											key={template.id}
 											template={template}
+											className="h-[33%] min-h-min shrink-0"
 											busy={
 												setEnabled.isPending &&
 												setEnabled.variables?.id === template.id
@@ -763,7 +829,7 @@ export function TemplatesScreen() {
 									)}
 									{form.kind === "ceo_anniversary" ? (
 										<div className="space-y-1.5 sm:col-span-2">
-											<Label htmlFor="year-marks">Year marks</Label>
+											<Label htmlFor="year-marks">Milestones</Label>
 											<Input
 												id="year-marks"
 												value={form.anniversaryYearsText}
@@ -779,7 +845,7 @@ export function TemplatesScreen() {
 										</div>
 									) : null}
 								</div>
-								{isCeoKind(form.kind) ? null : (
+								{isFixedRecipientKind(form.kind) ? null : (
 									<div className="space-y-1.5">
 										<Label htmlFor="recipients">CC</Label>
 										{recipientPills()}
@@ -887,46 +953,18 @@ export function TemplatesScreen() {
 									</p>
 								</div>
 							</div>
-							<aside className="flex min-h-0 flex-col overflow-hidden border-t border-[var(--line)] bg-[var(--brand-tint-25)] lg:border-t-0 lg:border-l">
-								<div className="shrink-0 border-b border-[var(--line)] px-5 py-3">
-									<h3 className="text-sm font-semibold text-[var(--brand-ink)]">
-										Preview
-									</h3>
-									<p className="mt-0.5 text-xs text-[var(--sea-ink-soft)]">
-										{form.kind === "ceo_anniversary"
-											? "Everyone marking a chosen year in the coming month. Nothing is sent."
-											: "Sample wording. Nothing is sent."}
-									</p>
-								</div>
-								<div className="min-h-0 flex-1 space-y-3 overflow-auto p-5">
-									<div className="space-y-1 text-sm">
-										<p>
-											<span className="mr-2 text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
-												To
-											</span>
-											{preview.to}
-										</p>
-										{preview.cc.length ? (
-											<p>
-												<span className="mr-2 text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
-													Cc
-												</span>
-												{preview.cc.join(", ")}
-											</p>
-										) : null}
-									</div>
-									<div className="rounded-lg border border-[var(--line)] bg-card p-4 shadow-sm">
-										<p className="font-semibold text-[var(--brand-ink)]">
-											{preview.subject || "Subject"}
-										</p>
-										<EmailBodyPreview
-											body={preview.body}
-											media={form.emailMedia}
-											className="mt-3"
-										/>
-									</div>
-								</div>
-							</aside>
+							<EmailPreviewFrame
+								subject={preview.subject}
+								body={preview.body}
+								media={form.emailMedia}
+								to={preview.to}
+								cc={preview.cc}
+								hint={
+									form.kind === "ceo_anniversary"
+										? "Everyone marking a chosen milestone in the coming month. Nothing is sent."
+										: "Sample wording. Nothing is sent."
+								}
+							/>
 						</div>
 						<div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] bg-card px-5 py-4">
 							<div className="flex gap-2">

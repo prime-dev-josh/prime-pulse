@@ -17,6 +17,8 @@ const roleCcToken = z.enum([
 export const templateKind = z.enum([
 	"employee_day_of",
 	"manager_monthly",
+	"bll_monthly",
+	"location_monthly",
 	"ceo_anniversary",
 ]);
 
@@ -60,7 +62,7 @@ export const saveTemplateSchema = z
 			ctx.addIssue({
 				code: "custom",
 				path: ["anniversaryYears"],
-				message: "Add at least one year mark, such as 1, 5, or 10",
+				message: "Add at least one milestone, such as 1, 5, or 10",
 			});
 		}
 	});
@@ -72,6 +74,11 @@ export const setTemplateEnabledSchema = z.object({
 
 export const ceoYearMarksSchema = z.object({
 	years: z.array(z.number().int().min(1).max(80)).min(1).max(40),
+	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+});
+
+export const locationPreviewSchema = z.object({
+	milestoneType: z.enum(["birthday", "anniversary"]),
 	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
 });
 

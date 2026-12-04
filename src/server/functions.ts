@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
 	listCeoYearMarks,
+	listLocationPreview,
 	listTemplates,
 	saveTemplate,
 	setTemplateEnabled,
 } from "#/server/primepulse";
 import {
 	ceoYearMarksSchema,
+	locationPreviewSchema,
 	saveTemplateSchema,
 	setTemplateEnabledSchema,
 } from "#/server/schemas";
@@ -68,4 +70,10 @@ export const getCeoYearMarks = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(ceoYearMarksSchema, input))
 	.handler(async ({ data }) =>
 		listCeoYearMarks(data.years, data.daysBeforeMonthStart),
+	);
+
+export const getLocationPreview = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(locationPreviewSchema, input))
+	.handler(async ({ data }) =>
+		listLocationPreview(data.milestoneType, data.daysBeforeMonthStart),
 	);

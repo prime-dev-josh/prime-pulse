@@ -32,7 +32,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 			{
 				name: "description",
 				content:
-					"Email templates for employee milestones, manager monthly reports, and CEO anniversary marks",
+					"Email templates for employee milestones, manager, business line leader, and location monthly reports, and CEO anniversary marks",
 			},
 		],
 		links: [

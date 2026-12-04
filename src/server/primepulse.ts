@@ -1,7 +1,15 @@
 import { formatDate, normalizeSendAt } from "#/lib/dates";
 import { type BodyMedia, pruneBodyMedia } from "#/lib/email-body";
-import { officeNameForAdpCode } from "#/lib/offices";
-import { ceoYearMarks, type CeoYearMarkValues } from "#/lib/schedule";
+import { DEFAULT_LOCATION_EMAIL } from "#/lib/notify";
+import { officeForAdpCode, officeNameForAdpCode } from "#/lib/offices";
+import {
+	type CeoYearMarkValues,
+	ceoYearMarks,
+	type LocationPreviewValues,
+	locationMonthMarks,
+	monthLabel,
+	nextCeoMonth,
+} from "#/lib/schedule";
 import type {
 	AnniversarySource,
 	EmailTemplate,
@@ -16,6 +24,7 @@ import {
 	milestoneTypesForTemplate,
 } from "#/lib/types";
 import { sql, sqlPool } from "#/server/azureSql";
+import { currentUserEmail } from "#/server/currentUser";
 import type { SaveTemplateInput } from "#/server/schemas";
 
 const REQUIRED_COLUMNS = [
@@ -94,7 +103,7 @@ CREATE TABLE [primepulse].[EmailTemplate] (
 	enabled bit NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_on DEFAULT (1),
 	createdAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_created DEFAULT SYSUTCDATETIME(),
 	updatedAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_updated DEFAULT SYSUTCDATETIME(),
-	CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'ceo_anniversary')),
+	CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary')),
 	CONSTRAINT UQ_primepulse_EmailTemplate_name UNIQUE ([name])
 );`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'kind') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD kind nvarchar(32) NULL;`,
@@ -111,6 +120,8 @@ SET kind = CASE [type]
 		WHEN N'birthday' THEN N'employee_day_of'
 		WHEN N'anniversary' THEN N'employee_day_of'
 		WHEN N'manager_monthly' THEN N'manager_monthly'
+		WHEN N'bll_monthly' THEN N'bll_monthly'
+		WHEN N'location_monthly' THEN N'location_monthly'
 		WHEN N'ceo_anniversary' THEN N'ceo_anniversary'
 		WHEN N'employee_day_of' THEN N'employee_day_of'
 		ELSE N'manager_monthly'
@@ -148,12 +159,24 @@ WHERE kind = N'manager_monthly' AND [name] LIKE N'%birthday%';`,
 SET milestoneTypes = N'["anniversary"]'
 WHERE kind = N'manager_monthly' AND [name] LIKE N'%anniversary%';`,
 		`UPDATE [primepulse].[EmailTemplate]
+SET milestoneTypes = N'["birthday"]'
+WHERE kind = N'bll_monthly' AND [name] LIKE N'%birthday%';`,
+		`UPDATE [primepulse].[EmailTemplate]
+SET milestoneTypes = N'["anniversary"]'
+WHERE kind = N'bll_monthly' AND [name] LIKE N'%anniversary%';`,
+		`UPDATE [primepulse].[EmailTemplate]
+SET milestoneTypes = N'["birthday"]'
+WHERE kind = N'location_monthly' AND [name] LIKE N'%birthday%';`,
+		`UPDATE [primepulse].[EmailTemplate]
+SET milestoneTypes = N'["anniversary"]'
+WHERE kind = N'location_monthly' AND [name] LIKE N'%anniversary%';`,
+		`UPDATE [primepulse].[EmailTemplate]
 SET milestoneTypes = N'["anniversary"]'
 WHERE kind = N'ceo_anniversary';`,
 		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_EmailTemplate_kind')
 ALTER TABLE [primepulse].[EmailTemplate] DROP CONSTRAINT CK_primepulse_EmailTemplate_kind;`,
 		`ALTER TABLE [primepulse].[EmailTemplate] ALTER COLUMN kind nvarchar(32) NOT NULL;`,
-		`ALTER TABLE [primepulse].[EmailTemplate] WITH NOCHECK ADD CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'ceo_anniversary'));`,
+		`ALTER TABLE [primepulse].[EmailTemplate] WITH NOCHECK ADD CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary'));`,
 		`IF OBJECT_ID(N'primepulse.SendSkip', N'U') IS NULL
 CREATE TABLE [primepulse].[SendSkip] (
 	templateId int NOT NULL,
@@ -324,6 +347,7 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 			managerEmail: null as string | null,
 			officeCode,
 			officeName: officeNameForAdpCode(officeCode),
+			officeState: officeForAdpCode(officeCode)?.state ?? null,
 		};
 	});
 	const emailByOid = new Map(
@@ -343,6 +367,39 @@ export async function listCeoYearMarks(
 ): Promise<CeoYearMarkValues> {
 	const employees = await listEmployees();
 	return ceoYearMarks(employees, years, formatDate, leadDays);
+}
+
+export async function listLocationPreview(
+	milestoneType: MilestoneType,
+	leadDays = 14,
+): Promise<LocationPreviewValues> {
+	const employees = await listEmployees();
+	const email = await currentUserEmail();
+	const me = email
+		? employees.find(
+				(employee) =>
+					employee.email &&
+					employee.email.trim().toLowerCase() === email.trim().toLowerCase(),
+			)
+		: null;
+	const state = me?.officeState?.trim();
+	if (!state) {
+		const target = nextCeoMonth(leadDays);
+		return {
+			state: "your state",
+			month: monthLabel(target.year, target.month),
+			count: 0,
+			employeeList:
+				"(Could not match your signed-in account to an ADP office.)",
+		};
+	}
+	return locationMonthMarks(
+		employees,
+		state,
+		milestoneType,
+		formatDate,
+		leadDays,
+	);
 }
 
 function timestamp(value: unknown) {
@@ -418,6 +475,8 @@ function asKind(value: unknown): TemplateKind {
 	if (
 		kind === "employee_day_of" ||
 		kind === "manager_monthly" ||
+		kind === "bll_monthly" ||
+		kind === "location_monthly" ||
 		kind === "ceo_anniversary"
 	) {
 		return kind;
@@ -428,6 +487,8 @@ function asKind(value: unknown): TemplateKind {
 
 function storedType(kind: TemplateKind, milestoneTypes: MilestoneType[]) {
 	if (kind === "manager_monthly") return "manager_monthly";
+	if (kind === "bll_monthly") return "bll_monthly";
+	if (kind === "location_monthly") return "location_monthly";
 	if (kind === "ceo_anniversary") return "ceo_anniversary";
 	return milestoneTypes[0] === "birthday" ? "birthday" : "anniversary";
 }
@@ -598,6 +659,27 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 			sql.NVarChar(400),
 			"{{employeeName}} is marking {{years}} years at Prime AE",
 		);
+		request.input(
+			"oldYearMarkName",
+			sql.NVarChar(200),
+			"Employee Year-Mark Reminder",
+		);
+		request.input(
+			"oldMilestoneReminderName",
+			sql.NVarChar(200),
+			"Employee Milestone Reminder",
+		);
+		request.input(
+			"oldYearMarkSubject",
+			sql.NVarChar(400),
+			"Year marks in {{month}}",
+		);
+		request.input(
+			"oldYearMarkBody",
+			sql.NVarChar(sql.MAX),
+			"These teammates are marking year anniversaries in {{month}}:\n\n{{employeeList}}",
+		);
+		request.input("newName", sql.NVarChar(200), ceoSlot.defaultName);
 		request.input("newBody", sql.NVarChar(sql.MAX), ceoSlot.defaultBody);
 		request.input("newSubject", sql.NVarChar(400), ceoSlot.defaultSubject);
 		await request.query(`
@@ -605,7 +687,23 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 			SET emailBody = @newBody, emailSubject = @newSubject
 			WHERE kind = N'ceo_anniversary'
 				AND emailSubject = @oldSubject
-				AND (emailBody = @oldBody OR emailBody = @oldBodyList)
+				AND (emailBody = @oldBody OR emailBody = @oldBodyList);
+			UPDATE [primepulse].[EmailTemplate]
+			SET name = CASE
+					WHEN name IN (@oldYearMarkName, @oldMilestoneReminderName) THEN @newName
+					ELSE name
+				END,
+				emailSubject = CASE WHEN emailSubject = @oldYearMarkSubject THEN @newSubject ELSE emailSubject END,
+				emailBody = CASE WHEN emailBody = @oldYearMarkBody THEN @newBody ELSE emailBody END
+			WHERE kind = N'ceo_anniversary'
+				AND (
+					name IN (@oldYearMarkName, @oldMilestoneReminderName)
+					OR emailSubject = @oldYearMarkSubject
+					OR emailBody = @oldYearMarkBody
+				);
+			UPDATE [primepulse].[EmailTemplate]
+			SET emailBody = REPLACE(emailBody, N'year anniversaries', N'milestones')
+			WHERE kind = N'ceo_anniversary' AND emailBody LIKE N'%year anniversaries%';
 		`);
 	}
 
@@ -637,7 +735,13 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 				slot.kind === "ceo_anniversary" ? DEFAULT_ANNIVERSARY_YEARS : [],
 			),
 		);
-		request.input("recipients", sql.NVarChar(sql.MAX), "[]");
+		request.input(
+			"recipients",
+			sql.NVarChar(sql.MAX),
+			JSON.stringify(
+				slot.kind === "location_monthly" ? [DEFAULT_LOCATION_EMAIL] : [],
+			),
+		);
 		request.input("sendAt", sql.NVarChar(5), sendAt);
 		request.input("subject", sql.NVarChar(400), slot.defaultSubject);
 		request.input("body", sql.NVarChar(sql.MAX), slot.defaultBody);
@@ -657,7 +761,13 @@ function templateSort(a: EmailTemplate, b: EmailTemplate) {
 		if (template.kind === "manager_monthly") {
 			return template.milestoneTypes[0] === "birthday" ? 2 : 3;
 		}
-		return 4;
+		if (template.kind === "bll_monthly") {
+			return template.milestoneTypes[0] === "birthday" ? 4 : 5;
+		}
+		if (template.kind === "location_monthly") {
+			return template.milestoneTypes[0] === "birthday" ? 6 : 7;
+		}
+		return 8;
 	};
 	const bySlot = rank(a) - rank(b);
 	if (bySlot !== 0) return bySlot;
@@ -721,7 +831,13 @@ export async function saveTemplate(input: SaveTemplateInput) {
 	request.input(
 		"recipients",
 		sql.NVarChar(sql.MAX),
-		JSON.stringify(input.recipientEmails),
+		JSON.stringify(
+			kind === "ceo_anniversary"
+				? []
+				: kind === "location_monthly"
+					? [DEFAULT_LOCATION_EMAIL]
+					: input.recipientEmails,
+		),
 	);
 	request.input("sendAt", sql.NVarChar(5), normalizeSendAt(input.sendAt));
 	request.input("subject", sql.NVarChar(400), input.emailSubject);

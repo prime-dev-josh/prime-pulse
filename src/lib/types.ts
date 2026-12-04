@@ -7,6 +7,8 @@ export type MilestoneType = "anniversary" | "birthday";
 export type TemplateKind =
 	| "employee_day_of"
 	| "manager_monthly"
+	| "bll_monthly"
+	| "location_monthly"
 	| "ceo_anniversary";
 
 export type AnniversarySource = "originalHireDate" | "seniorityDate";
@@ -24,6 +26,7 @@ export type EmployeeRow = {
 	managerEmail: string | null;
 	officeCode: string | null;
 	officeName: string | null;
+	officeState: string | null;
 };
 
 export type EmailTemplate = {
@@ -48,27 +51,57 @@ export const DEFAULT_SEND_AT = "09:00";
 
 export const TEMPLATE_KIND_COPY: Record<
 	TemplateKind,
-	{ label: string; blurb: string }
+	{ tab: string; label: string; blurb: string }
 > = {
 	employee_day_of: {
+		tab: "Employee",
 		label: "Employee",
 		blurb:
 			"Two fixed notes: one on their birthday, one on their work anniversary.",
 	},
 	manager_monthly: {
+		tab: "Manager",
 		label: "Manager Monthly",
 		blurb:
 			"Two fixed reports: upcoming birthdays, and upcoming work anniversaries.",
 	},
-	ceo_anniversary: {
-		label: "CEO Milestones",
+	bll_monthly: {
+		tab: "BLL",
+		label: "Business Line Leader Monthly",
 		blurb:
-			"Sent to the CEO on year marks you choose.",
+			"Two fixed reports for business line leaders: upcoming birthdays, and upcoming work anniversaries.",
+	},
+	location_monthly: {
+		tab: "Location",
+		label: "Location-Based Monthly",
+		blurb:
+			"Two fixed reports by state, sent to Jennifer Marie Allen-Johns.",
+	},
+	ceo_anniversary: {
+		tab: "CEO",
+		label: "CEO Milestones",
+		blurb: "Sent to the CEO on milestones you choose.",
 	},
 };
 
 export function isCeoKind(kind: TemplateKind) {
 	return kind === "ceo_anniversary";
+}
+
+export function isLocationKind(kind: TemplateKind) {
+	return kind === "location_monthly";
+}
+
+export function isFixedRecipientKind(kind: TemplateKind) {
+	return kind === "ceo_anniversary" || kind === "location_monthly";
+}
+
+export function isMonthlyKind(kind: TemplateKind) {
+	return (
+		kind === "manager_monthly" ||
+		kind === "bll_monthly" ||
+		kind === "location_monthly"
+	);
 }
 
 export function milestoneTypesForTemplate(template: {
@@ -124,12 +157,44 @@ export const FIXED_TEMPLATES: Array<{
 			"Hi {{managerName}},\n\nThese teammates have anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
 	},
 	{
+		kind: "bll_monthly",
+		milestoneTypes: ["birthday"],
+		defaultName: "BLL Monthly Birthday Digest",
+		defaultSubject: "Upcoming Birthdays in {{month}}",
+		defaultBody:
+			"Hi {{leaderName}},\n\nThese teammates have birthdays in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
+	},
+	{
+		kind: "bll_monthly",
+		milestoneTypes: ["anniversary"],
+		defaultName: "BLL Monthly Anniversary Digest",
+		defaultSubject: "Upcoming Anniversaries in {{month}}",
+		defaultBody:
+			"Hi {{leaderName}},\n\nThese teammates have anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
+	},
+	{
+		kind: "location_monthly",
+		milestoneTypes: ["birthday"],
+		defaultName: "Location Monthly Birthday Digest",
+		defaultSubject: "Upcoming Birthdays in {{state}} · {{month}}",
+		defaultBody:
+			"Hi Jennifer,\n\nThese teammates in {{state}} have birthdays in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
+	},
+	{
+		kind: "location_monthly",
+		milestoneTypes: ["anniversary"],
+		defaultName: "Location Monthly Anniversary Digest",
+		defaultSubject: "Upcoming Anniversaries in {{state}} · {{month}}",
+		defaultBody:
+			"Hi Jennifer,\n\nThese teammates in {{state}} have anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
+	},
+	{
 		kind: "ceo_anniversary",
 		milestoneTypes: ["anniversary"],
-		defaultName: "Employee Year-Mark Reminder",
-		defaultSubject: "Year marks in {{month}}",
+		defaultName: "Employee Milestone Digest",
+		defaultSubject: "Milestones in {{month}}",
 		defaultBody:
-			"These teammates are marking year anniversaries in {{month}}:\n\n{{employeeList}}",
+			"These teammates are marking milestones in {{month}}:\n\n{{employeeList}}",
 	},
 ];
 
