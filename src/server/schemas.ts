@@ -68,6 +68,28 @@ export const saveTemplateSchema = z
 		}
 	});
 
+export const sendTestSchema = z.object({
+	to: email,
+	subject: z.string().trim().min(1).max(420),
+	body: z.string().trim().min(1).max(20000),
+	emailMedia: z
+		.array(
+			z.object({
+				id: z
+					.string()
+					.regex(
+						/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+						"Invalid image id",
+					),
+				name: z.string().trim().min(1).max(200),
+				mime: z.enum(["image/gif", "image/png", "image/jpeg", "image/webp"]),
+				src: z.string().min(1).max(2_500_000),
+			}),
+		)
+		.max(8)
+		.default([]),
+});
+
 export const setTemplateEnabledSchema = z.object({
 	id: z.number().int().positive(),
 	enabled: z.boolean(),

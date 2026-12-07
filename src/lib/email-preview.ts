@@ -16,11 +16,13 @@ export function renderEmailPreviewHtml({
 	body,
 	media = [],
 	origin = "",
+	disclaimer = true,
 }: {
 	subject: string;
 	body: string;
 	media?: BodyMedia[];
 	origin?: string;
+	disclaimer?: boolean;
 }) {
 	const heading = subject.trim() || "Preview";
 	const logo = `${origin.replace(/\/$/, "")}/prime-ae-logo-white.png`;
@@ -42,7 +44,7 @@ export function renderEmailPreviewHtml({
           <td style="padding-top:12px;font:700 12px/1.4 ${FONT};color:${ORANGE}">${TAGLINE}</td>
           <td align="right" style="padding-top:12px;font:700 12px/1.4 ${FONT};color:${INDIGO}">${SITE}</td>
         </tr></table>
-        <div style="margin-top:8px;font:11px/1.5 ${FONT};color:${MUTED}">This is a Prime Pulse milestone note. Nothing is sent from this preview.</div>
+        ${disclaimer ? `<div style="margin-top:8px;font:11px/1.5 ${FONT};color:${MUTED}">This is a Prime Pulse milestone note. Nothing is sent from this preview.</div>` : ""}
       </td></tr>
     </table>
   </td></tr>
@@ -133,7 +135,10 @@ function parseEmployeeListLine(line: string): EmployeeListRow | null {
 	return { name, kind, date, years, office };
 }
 
-function renderEmployeeTable(rows: EmployeeListRow[], titleOverride?: string | null) {
+function renderEmployeeTable(
+	rows: EmployeeListRow[],
+	titleOverride?: string | null,
+) {
 	const showYears = rows.some((row) => row.years);
 	const showKind = new Set(rows.map((row) => row.kind)).size > 1;
 	const columns = [

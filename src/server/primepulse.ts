@@ -1,12 +1,12 @@
 import { formatDate, normalizeSendAt } from "#/lib/dates";
 import { type BodyMedia, pruneBodyMedia } from "#/lib/email-body";
-import { isEmailAddress } from "#/lib/notify";
 import {
 	descendantsOf,
 	directReportsOf,
 	listBlLeaders,
 	listManagers,
 } from "#/lib/hierarchy";
+import { isEmailAddress } from "#/lib/notify";
 import {
 	type BllPreviewValues,
 	bllMonthMarks,
@@ -629,9 +629,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 					? asYears(row.anniversaryYears)
 					: DEFAULT_ANNIVERSARY_YEARS
 				: asYears(row.anniversaryYears),
-		toEmails: unmigratedTo
-			? storedCc.filter(isEmailAddress)
-			: storedTo,
+		toEmails: unmigratedTo ? storedCc.filter(isEmailAddress) : storedTo,
 		ccEmails: unmigratedTo
 			? storedCc.filter((item) => !isEmailAddress(item))
 			: storedCc,
@@ -986,7 +984,11 @@ export async function saveTemplate(input: SaveTemplateInput) {
 	request.input(
 		"ccEmails",
 		sql.NVarChar(sql.MAX),
-		JSON.stringify(kind === "ceo_anniversary" ? [] : input.ccEmails),
+		JSON.stringify(
+			kind === "ceo_anniversary" || kind === "location_monthly"
+				? []
+				: input.ccEmails,
+		),
 	);
 	request.input("sendAt", sql.NVarChar(5), normalizeSendAt(input.sendAt));
 	request.input("subject", sql.NVarChar(400), input.emailSubject);
@@ -1047,6 +1049,48 @@ export async function setTemplateEnabled(input: {
 	`);
 	if (Number(result.recordset?.[0]?.updated ?? 0) !== 1) {
 		throw new Error("That template is no longer on file");
+	}
+}
+
+export async function listSentKeys() {
+	const pool = await sqlPool();
+	await ensurePrimepulse(pool);
+	const result = await pool.request().query(`
+		SELECT templateId, associateOID, milestoneType, milestoneDate
+		FROM [primepulse].[SendSkip]
+	`);
+	const sent = new Set<string>();
+	for (const row of result.recordset ?? []) {
+		const date = String(row.milestoneDate ?? "").slice(0, 10);
+		sent.add(
+			`${row.templateId}|${row.associateOID}|${row.milestoneType}|${date}`,
+		);
+	}
+	return sent;
+}
+
+export async function recordSendSkip(skip: {
+	templateId: number;
+	associateOID: string;
+	milestoneType: string;
+	milestoneDate: string;
+}) {
+	const pool = await sqlPool();
+	await ensurePrimepulse(pool);
+	const request = pool.request();
+	request.input("templateId", sql.Int, skip.templateId);
+	request.input("oid", sql.NVarChar(128), skip.associateOID);
+	request.input("type", sql.NVarChar(32), skip.milestoneType);
+	request.input("date", sql.NVarChar(10), skip.milestoneDate.slice(0, 10));
+	try {
+		await request.query(`
+			INSERT INTO [primepulse].[SendSkip]
+				(templateId, associateOID, milestoneType, milestoneDate)
+			VALUES (@templateId, @oid, @type, @date)
+		`);
+	} catch (error) {
+		if (sqlNumber(error) === 2627 || sqlNumber(error) === 2601) return;
+		throw error;
 	}
 }
 

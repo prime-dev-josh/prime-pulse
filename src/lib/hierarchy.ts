@@ -159,6 +159,39 @@ export function placeInHierarchy(
 	};
 }
 
+function businessLineLeader(
+	person: EmployeeRow,
+	byOid: Map<string, EmployeeRow>,
+	ceo: EmployeeRow | null,
+) {
+	let current: EmployeeRow | null = person;
+	const seen = new Set<string>();
+	while (current && !seen.has(current.associateOID)) {
+		seen.add(current.associateOID);
+		const place = placeInHierarchy(current, byOid, ceo);
+		if (place.isBlLeader) return current;
+		if (place.isCeo) return null;
+		current = place.reportsTo;
+	}
+	return null;
+}
+
+export function roleEmails(
+	person: EmployeeRow,
+	employees: EmployeeRow[],
+	ceoEmail = DEFAULT_CEO_EMAIL,
+) {
+	const byOid = employeeIndex(employees);
+	const ceo = findCeo(employees, ceoEmail);
+	const place = placeInHierarchy(person, byOid, ceo);
+	return {
+		managerEmail: place.manager?.email ?? null,
+		supervisorEmail: place.supervisor?.email ?? null,
+		businessLineLeaderEmail:
+			businessLineLeader(person, byOid, ceo)?.email ?? null,
+	};
+}
+
 function compareName(a: EmployeeRow, b: EmployeeRow) {
 	return a.displayName.localeCompare(b.displayName, undefined, {
 		sensitivity: "base",
@@ -232,7 +265,9 @@ export function buildEmployeeHierarchy(
 	const leftover = employees.filter(
 		(employee) => !inTree.has(employee.associateOID),
 	);
-	const leftoverIds = new Set(leftover.map((employee) => employee.associateOID));
+	const leftoverIds = new Set(
+		leftover.map((employee) => employee.associateOID),
+	);
 	const unattachedByManager = new Map<string, EmployeeRow[]>();
 	for (const employee of leftover) {
 		if (

@@ -13,10 +13,12 @@
     "preview": "vite preview",
     "format": "biome format",
     "lint": "biome lint",
-    "check": "biome check"
+    "check": "biome check",
+    "send-due": "tsx src/jobs/send-due.ts"
   },
   "dependencies": {
     "@azure/identity": "^4.14.1",
+    "@azure/service-bus": "^7.9.5",
     "@faker-js/faker": "^10.3.0",
     "@fluentui/react-components": "^9.75.2",
     "@fluentui/react-icons": "^2.0.347",
@@ -56,6 +58,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.1",
+    "tsx": "^4.20.6",
     "typescript": "^6.0.2",
     "vite": "^8.0.0"
   },

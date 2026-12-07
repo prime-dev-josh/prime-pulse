@@ -13,7 +13,13 @@ const config = defineConfig({
 		dedupe: ["react", "react-dom"],
 	},
 	ssr: {
-		external: ["mssql", "tedious", "@azure/identity", "@react-pdf/renderer"],
+		external: [
+			"mssql",
+			"tedious",
+			"@azure/identity",
+			"@azure/service-bus",
+			"@react-pdf/renderer",
+		],
 	},
 	optimizeDeps: {
 		include: [
@@ -28,7 +34,13 @@ const config = defineConfig({
 		devtools(),
 		nitro({
 			rollupConfig: {
-				external: [/^@sentry\//, "mssql", "tedious", "@azure/identity"],
+				external: [
+					/^@sentry\//,
+					"mssql",
+					"tedious",
+					"@azure/identity",
+					"@azure/service-bus",
+				],
 			},
 		}),
 		tailwindcss(),
