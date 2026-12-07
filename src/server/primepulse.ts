@@ -1,12 +1,21 @@
 import { formatDate, normalizeSendAt } from "#/lib/dates";
 import { type BodyMedia, pruneBodyMedia } from "#/lib/email-body";
-import { DEFAULT_LOCATION_EMAIL } from "#/lib/notify";
-import { officeForAdpCode, officeNameForAdpCode } from "#/lib/offices";
+import { isEmailAddress } from "#/lib/notify";
 import {
+	descendantsOf,
+	directReportsOf,
+	listBlLeaders,
+	listManagers,
+} from "#/lib/hierarchy";
+import {
+	type BllPreviewValues,
+	bllMonthMarks,
 	type CeoYearMarkValues,
 	ceoYearMarks,
 	type LocationPreviewValues,
 	locationMonthMarks,
+	type ManagerPreviewValues,
+	managerMonthMarks,
 	monthLabel,
 	nextCeoMonth,
 } from "#/lib/schedule";
@@ -21,10 +30,10 @@ import {
 	DEFAULT_ANNIVERSARY_YEARS,
 	DEFAULT_SEND_AT,
 	FIXED_TEMPLATES,
-	milestoneTypesForTemplate,
+	milestoneTypeForTemplate,
 } from "#/lib/types";
 import { sql, sqlPool } from "#/server/azureSql";
-import { currentUserEmail } from "#/server/currentUser";
+import { officeByCode } from "#/server/officeMeta";
 import type { SaveTemplateInput } from "#/server/schemas";
 
 const REQUIRED_COLUMNS = [
@@ -96,7 +105,8 @@ CREATE TABLE [primepulse].[EmailTemplate] (
 	milestoneTypes nvarchar(max) NOT NULL,
 	daysBeforeMonthStart int NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_lead DEFAULT (14),
 	anniversaryYears nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_years DEFAULT N'[]',
-	recipientEmails nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_to DEFAULT N'[]',
+	toEmails nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_toEmails DEFAULT N'[]',
+	ccEmails nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_ccEmails DEFAULT N'[]',
 	sendAt nvarchar(5) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_sendAt DEFAULT N'09:00',
 	emailSubject nvarchar(400) NOT NULL,
 	emailBody nvarchar(max) NOT NULL,
@@ -110,7 +120,10 @@ CREATE TABLE [primepulse].[EmailTemplate] (
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'milestoneTypes') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD milestoneTypes nvarchar(max) NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'daysBeforeMonthStart') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD daysBeforeMonthStart int NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'anniversaryYears') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD anniversaryYears nvarchar(max) NULL;`,
-		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'recipientEmails') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD recipientEmails nvarchar(max) NULL;`,
+		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'toEmails') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD toEmails nvarchar(max) NULL;`,
+		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'ccEmails') IS NULL AND COL_LENGTH(N'primepulse.EmailTemplate', N'recipientEmails') IS NOT NULL
+EXEC sp_rename N'primepulse.EmailTemplate.recipientEmails', N'ccEmails', N'COLUMN';`,
+		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'ccEmails') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD ccEmails nvarchar(max) NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'enabled') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD enabled bit NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'sendAt') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD sendAt nvarchar(5) NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'emailMedia') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD emailMedia nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_media DEFAULT N'[]';`,
@@ -129,14 +142,15 @@ SET kind = CASE [type]
 WHERE kind IS NULL;`,
 		`UPDATE [primepulse].[EmailTemplate]
 SET milestoneTypes = CASE
-		WHEN [type] = N'ceo_anniversary' OR kind = N'ceo_anniversary' THEN N'["anniversary"]'
-		ELSE N'["birthday","anniversary"]'
+		WHEN [type] = N'ceo_anniversary' OR kind = N'ceo_anniversary' THEN N'anniversary'
+		ELSE N'birthday'
 	END
 WHERE milestoneTypes IS NULL;`,
 		`UPDATE [primepulse].[EmailTemplate] SET daysBeforeMonthStart = 14 WHERE daysBeforeMonthStart IS NULL;`,
 		`UPDATE [primepulse].[EmailTemplate] SET anniversaryYears = N'[1,5,10,15,20,25,30]' WHERE anniversaryYears IS NULL AND kind = N'ceo_anniversary';`,
 		`UPDATE [primepulse].[EmailTemplate] SET anniversaryYears = N'[]' WHERE anniversaryYears IS NULL;`,
-		`UPDATE [primepulse].[EmailTemplate] SET recipientEmails = N'[]' WHERE recipientEmails IS NULL;`,
+		`UPDATE [primepulse].[EmailTemplate] SET toEmails = N'[]' WHERE toEmails IS NULL AND ISNULL(kind, N'') <> N'location_monthly';`,
+		`UPDATE [primepulse].[EmailTemplate] SET ccEmails = N'[]' WHERE ccEmails IS NULL;`,
 		`UPDATE [primepulse].[EmailTemplate] SET enabled = 1 WHERE enabled IS NULL;`,
 		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_EmailTemplate_type')
 ALTER TABLE [primepulse].[EmailTemplate] DROP CONSTRAINT CK_primepulse_EmailTemplate_type;`,
@@ -147,32 +161,39 @@ DELETE FROM [primepulse].[SendSkip] WHERE templateId IN (
 );`,
 		`DELETE FROM [primepulse].[EmailTemplate] WHERE kind = N'ceo_monthly' OR [type] = N'ceo_monthly';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["birthday"]', [type] = N'birthday'
+SET milestoneTypes = N'birthday', [type] = N'birthday'
 WHERE kind = N'employee_day_of' AND [name] LIKE N'%birthday%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["anniversary"]', [type] = N'anniversary'
+SET milestoneTypes = N'anniversary', [type] = N'anniversary'
 WHERE kind = N'employee_day_of' AND [name] LIKE N'%anniversary%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["birthday"]'
+SET milestoneTypes = N'birthday'
 WHERE kind = N'manager_monthly' AND [name] LIKE N'%birthday%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["anniversary"]'
+SET milestoneTypes = N'anniversary'
 WHERE kind = N'manager_monthly' AND [name] LIKE N'%anniversary%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["birthday"]'
+SET milestoneTypes = N'birthday'
 WHERE kind = N'bll_monthly' AND [name] LIKE N'%birthday%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["anniversary"]'
+SET milestoneTypes = N'anniversary'
 WHERE kind = N'bll_monthly' AND [name] LIKE N'%anniversary%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["birthday"]'
+SET milestoneTypes = N'birthday'
 WHERE kind = N'location_monthly' AND [name] LIKE N'%birthday%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["anniversary"]'
+SET milestoneTypes = N'anniversary'
 WHERE kind = N'location_monthly' AND [name] LIKE N'%anniversary%';`,
 		`UPDATE [primepulse].[EmailTemplate]
-SET milestoneTypes = N'["anniversary"]'
+SET milestoneTypes = N'anniversary'
 WHERE kind = N'ceo_anniversary';`,
+		`UPDATE [primepulse].[EmailTemplate]
+SET milestoneTypes = CASE
+		WHEN milestoneTypes LIKE N'%birthday%' AND milestoneTypes NOT LIKE N'%anniversary%' THEN N'birthday'
+		WHEN [name] LIKE N'%birthday%' THEN N'birthday'
+		ELSE N'anniversary'
+	END
+WHERE milestoneTypes LIKE N'[%' OR milestoneTypes LIKE N'{%' OR milestoneTypes LIKE N'"%';`,
 		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_EmailTemplate_kind')
 ALTER TABLE [primepulse].[EmailTemplate] DROP CONSTRAINT CK_primepulse_EmailTemplate_kind;`,
 		`ALTER TABLE [primepulse].[EmailTemplate] ALTER COLUMN kind nvarchar(32) NOT NULL;`,
@@ -322,6 +343,7 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 		GROUP BY ${OID}
 		ORDER BY displayName, associateOID
 	`);
+	const offices = await officeByCode(pool);
 	const rows = (result.recordset ?? []).map((row: Record<string, unknown>) => {
 		const originalHireDate = dateOrNull(row.originalHireDate);
 		const seniorityDate = dateOrNull(row.seniorityDate);
@@ -331,6 +353,9 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 				? "seniorityDate"
 				: null;
 		const officeCode = String(row.workLocation ?? "").trim() || null;
+		const office = officeCode
+			? offices.get(officeCode.toUpperCase())
+			: undefined;
 		return {
 			associateOID: String(row.associateOID ?? ""),
 			displayName: String(row.displayName ?? row.associateOID ?? ""),
@@ -346,8 +371,8 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 			managerName: String(row.managerName ?? "").trim() || null,
 			managerEmail: null as string | null,
 			officeCode,
-			officeName: officeNameForAdpCode(officeCode),
-			officeState: officeForAdpCode(officeCode)?.state ?? null,
+			officeName: office?.officeName ?? null,
+			officeState: office?.state ?? null,
 		};
 	});
 	const emailByOid = new Map(
@@ -374,32 +399,115 @@ export async function listLocationPreview(
 	leadDays = 14,
 ): Promise<LocationPreviewValues> {
 	const employees = await listEmployees();
-	const email = await currentUserEmail();
-	const me = email
-		? employees.find(
-				(employee) =>
-					employee.email &&
-					employee.email.trim().toLowerCase() === email.trim().toLowerCase(),
-			)
-		: null;
-	const state = me?.officeState?.trim();
-	if (!state) {
+	return locationMonthMarks(employees, milestoneType, formatDate, leadDays);
+}
+
+export async function listBllPreview(
+	milestoneType: MilestoneType,
+	leadDays = 14,
+	leaderOid?: string,
+): Promise<
+	BllPreviewValues & {
+		leaders: ReturnType<typeof listBlLeaders>;
+		selectedOid: string | null;
+	}
+> {
+	const employees = await listEmployees();
+	const leaders = listBlLeaders(employees);
+	const selected =
+		leaders.find((leader) => leader.associateOID === leaderOid) ??
+		leaders[0] ??
+		null;
+	if (!selected) {
 		const target = nextCeoMonth(leadDays);
 		return {
-			state: "your state",
+			leaders,
+			selectedOid: null,
+			leaderName: "",
 			month: monthLabel(target.year, target.month),
 			count: 0,
-			employeeList:
-				"(Could not match your signed-in account to an ADP office.)",
+			employeeList: "(No BL Leaders found.)",
 		};
 	}
-	return locationMonthMarks(
-		employees,
-		state,
-		milestoneType,
-		formatDate,
-		leadDays,
+	const leader = employees.find(
+		(employee) => employee.associateOID === selected.associateOID,
 	);
+	if (!leader) {
+		const target = nextCeoMonth(leadDays);
+		return {
+			leaders,
+			selectedOid: selected.associateOID,
+			leaderName: selected.displayName,
+			month: monthLabel(target.year, target.month),
+			count: 0,
+			employeeList: "(No BL Leaders found.)",
+		};
+	}
+	return {
+		leaders,
+		selectedOid: selected.associateOID,
+		...bllMonthMarks(
+			descendantsOf(leader.associateOID, employees),
+			leader,
+			milestoneType,
+			formatDate,
+			leadDays,
+		),
+	};
+}
+
+export async function listManagerPreview(
+	milestoneType: MilestoneType,
+	leadDays = 14,
+	managerOid?: string,
+): Promise<
+	ManagerPreviewValues & {
+		managers: ReturnType<typeof listManagers>;
+		selectedOid: string | null;
+	}
+> {
+	const employees = await listEmployees();
+	const managers = listManagers(employees);
+	const selected =
+		managers.find((manager) => manager.associateOID === managerOid) ??
+		managers[0] ??
+		null;
+	if (!selected) {
+		const target = nextCeoMonth(leadDays);
+		return {
+			managers,
+			selectedOid: null,
+			managerName: "",
+			month: monthLabel(target.year, target.month),
+			count: 0,
+			employeeList: "(No managers found.)",
+		};
+	}
+	const manager = employees.find(
+		(employee) => employee.associateOID === selected.associateOID,
+	);
+	if (!manager) {
+		const target = nextCeoMonth(leadDays);
+		return {
+			managers,
+			selectedOid: selected.associateOID,
+			managerName: selected.displayName,
+			month: monthLabel(target.year, target.month),
+			count: 0,
+			employeeList: "(No managers found.)",
+		};
+	}
+	return {
+		managers,
+		selectedOid: selected.associateOID,
+		...managerMonthMarks(
+			directReportsOf(manager.associateOID, employees),
+			manager,
+			milestoneType,
+			formatDate,
+			leadDays,
+		),
+	};
 }
 
 function timestamp(value: unknown) {
@@ -460,14 +568,20 @@ function asYears(value: unknown) {
 	return [...new Set(years)].sort((a, b) => a - b);
 }
 
-function asMilestoneTypes(value: unknown): MilestoneType[] {
-	const allowed: MilestoneType[] = ["anniversary", "birthday"];
-	const types = readJsonArray(value)
-		.map((item) => String(item))
-		.filter((item): item is MilestoneType =>
-			allowed.includes(item as MilestoneType),
-		);
-	return [...new Set(types)];
+function asMilestoneType(value: unknown): MilestoneType {
+	if (typeof value === "string") {
+		const trimmed = value.trim();
+		if (trimmed === "birthday" || trimmed === "anniversary") return trimmed;
+		if (trimmed.startsWith("[") || trimmed.startsWith('"')) {
+			try {
+				return asMilestoneType(JSON.parse(trimmed) as unknown);
+			} catch {
+				return "anniversary";
+			}
+		}
+	}
+	if (Array.isArray(value)) return asMilestoneType(value[0]);
+	return "anniversary";
 }
 
 function asKind(value: unknown): TemplateKind {
@@ -485,23 +599,28 @@ function asKind(value: unknown): TemplateKind {
 	return "manager_monthly";
 }
 
-function storedType(kind: TemplateKind, milestoneTypes: MilestoneType[]) {
+function storedType(kind: TemplateKind, milestoneTypes: MilestoneType) {
 	if (kind === "manager_monthly") return "manager_monthly";
 	if (kind === "bll_monthly") return "bll_monthly";
 	if (kind === "location_monthly") return "location_monthly";
 	if (kind === "ceo_anniversary") return "ceo_anniversary";
-	return milestoneTypes[0] === "birthday" ? "birthday" : "anniversary";
+	return milestoneTypes === "birthday" ? "birthday" : "anniversary";
 }
 
 function templateRow(row: Record<string, unknown>): EmailTemplate {
 	const kind = asKind(row.kind ?? row.type);
+	const storedTo = asEmails(row.toEmails);
+	const storedCc = asEmails(row.ccEmails ?? row.recipientEmails);
+	const unmigratedTo =
+		kind === "location_monthly" &&
+		(row.toEmails == null || String(row.toEmails).trim() === "");
 	return {
 		id: Number(row.id),
 		name: String(row.name ?? ""),
 		kind,
-		milestoneTypes: milestoneTypesForTemplate({
+		milestoneTypes: milestoneTypeForTemplate({
 			kind,
-			milestoneTypes: asMilestoneTypes(row.milestoneTypes),
+			milestoneTypes: asMilestoneType(row.milestoneTypes),
 		}),
 		daysBeforeMonthStart: Number(row.daysBeforeMonthStart ?? 14),
 		anniversaryYears:
@@ -510,7 +629,12 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 					? asYears(row.anniversaryYears)
 					: DEFAULT_ANNIVERSARY_YEARS
 				: asYears(row.anniversaryYears),
-		recipientEmails: asEmails(row.recipientEmails),
+		toEmails: unmigratedTo
+			? storedCc.filter(isEmailAddress)
+			: storedTo,
+		ccEmails: unmigratedTo
+			? storedCc.filter((item) => !isEmailAddress(item))
+			: storedCc,
 		sendAt: normalizeSendAt(String(row.sendAt ?? "")),
 		emailSubject: String(row.emailSubject ?? ""),
 		emailBody: String(row.emailBody ?? ""),
@@ -523,7 +647,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 
 const TEMPLATE_COLUMNS = `
 	id, [name] AS name, [type] AS type, kind, milestoneTypes, daysBeforeMonthStart,
-	anniversaryYears, recipientEmails, sendAt, emailSubject, emailBody, emailMedia, enabled,
+	anniversaryYears, toEmails, ccEmails, sendAt, emailSubject, emailBody, emailMedia, enabled,
 	CONVERT(varchar(33), createdAt, 126) AS createdAt,
 	CONVERT(varchar(33), updatedAt, 126) AS updatedAt
 `;
@@ -541,11 +665,11 @@ function scoreFixedSlot(
 	const kind = asKind(row.kind ?? row.type);
 	if (kind !== slot.kind) return 0;
 	if (slot.kind === "ceo_anniversary") return 10;
-	const wanted = slot.milestoneTypes[0];
-	const types = asMilestoneTypes(row.milestoneTypes);
+	const wanted = slot.milestoneTypes;
+	const type = asMilestoneType(row.milestoneTypes);
 	const name = String(row.name ?? "").toLowerCase();
 	let score = 10;
-	if (wanted && types.length === 1 && types[0] === wanted) score += 100;
+	if (wanted && type === wanted) score += 100;
 	if (wanted && name.includes(wanted)) score += 50;
 	return score;
 }
@@ -627,11 +751,7 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 			sql.NVarChar(32),
 			storedType(slot.kind, slot.milestoneTypes),
 		);
-		request.input(
-			"types",
-			sql.NVarChar(sql.MAX),
-			JSON.stringify(slot.milestoneTypes),
-		);
+		request.input("types", sql.NVarChar(32), slot.milestoneTypes);
 		await request.query(`
 			UPDATE [primepulse].[EmailTemplate]
 			SET kind = @kind, [type] = @type, milestoneTypes = @types
@@ -707,6 +827,49 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 		`);
 	}
 
+	{
+		const request = pool.request();
+		await request.query(`
+			UPDATE [primepulse].[EmailTemplate]
+			SET name = REPLACE(name, N'BLL ', N'BL Leader ')
+			WHERE kind = N'bll_monthly' AND name LIKE N'BLL %';
+			UPDATE [primepulse].[EmailTemplate]
+			SET emailBody = REPLACE(emailBody, N'Hi Jennifer,', N'Hi,')
+			WHERE kind = N'location_monthly' AND emailBody LIKE N'Hi Jennifer,%';
+			UPDATE [primepulse].[EmailTemplate]
+			SET emailSubject = REPLACE(REPLACE(emailSubject, N' in {{state}} · ', N' in '), N' {{state}}', N'')
+			WHERE kind = N'location_monthly' AND emailSubject LIKE N'%{{state}}%';
+			UPDATE [primepulse].[EmailTemplate]
+			SET emailBody = REPLACE(emailBody, N' in {{state}}', N'')
+			WHERE kind = N'location_monthly' AND emailBody LIKE N'%{{state}}%';
+			UPDATE [primepulse].[EmailTemplate]
+			SET toEmails = NULL
+			WHERE kind = N'location_monthly'
+				AND toEmails IN (N'[]', N'')
+				AND ccEmails LIKE N'%@%'
+				AND ccEmails NOT LIKE N'%{{%';
+		`);
+	}
+
+	for (const row of rows) {
+		if (asKind(row.kind ?? row.type) !== "location_monthly") continue;
+		if (row.toEmails != null && String(row.toEmails).trim() !== "") continue;
+		const mixed = asEmails(row.ccEmails ?? row.recipientEmails);
+		const to = mixed.filter(isEmailAddress);
+		const cc = mixed.filter((item) => !isEmailAddress(item));
+		const request = pool.request();
+		request.input("id", sql.Int, Number(row.id));
+		request.input("toEmails", sql.NVarChar(sql.MAX), JSON.stringify(to));
+		request.input("cc", sql.NVarChar(sql.MAX), JSON.stringify(cc));
+		await request.query(`
+			UPDATE [primepulse].[EmailTemplate]
+			SET toEmails = @toEmails, ccEmails = @cc
+			WHERE id = @id
+		`);
+		row.toEmails = JSON.stringify(to);
+		row.ccEmails = JSON.stringify(cc);
+	}
+
 	for (const slot of missing) {
 		const siblingId = assignments.find(
 			(item) => item.slot.kind === slot.kind,
@@ -722,11 +885,7 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 			storedType(slot.kind, slot.milestoneTypes),
 		);
 		request.input("kind", sql.NVarChar(32), slot.kind);
-		request.input(
-			"types",
-			sql.NVarChar(sql.MAX),
-			JSON.stringify(slot.milestoneTypes),
-		);
+		request.input("types", sql.NVarChar(32), slot.milestoneTypes);
 		request.input("lead", sql.Int, lead);
 		request.input(
 			"years",
@@ -735,20 +894,15 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 				slot.kind === "ceo_anniversary" ? DEFAULT_ANNIVERSARY_YEARS : [],
 			),
 		);
-		request.input(
-			"recipients",
-			sql.NVarChar(sql.MAX),
-			JSON.stringify(
-				slot.kind === "location_monthly" ? [DEFAULT_LOCATION_EMAIL] : [],
-			),
-		);
+		request.input("toEmails", sql.NVarChar(sql.MAX), JSON.stringify([]));
+		request.input("ccEmails", sql.NVarChar(sql.MAX), JSON.stringify([]));
 		request.input("sendAt", sql.NVarChar(5), sendAt);
 		request.input("subject", sql.NVarChar(400), slot.defaultSubject);
 		request.input("body", sql.NVarChar(sql.MAX), slot.defaultBody);
 		await request.query(`
 			INSERT INTO [primepulse].[EmailTemplate]
-				([name], [type], kind, milestoneTypes, daysBeforeMonthStart, anniversaryYears, recipientEmails, sendAt, emailSubject, emailBody, enabled)
-			VALUES (@name, @type, @kind, @types, @lead, @years, @recipients, @sendAt, @subject, @body, 1)
+				([name], [type], kind, milestoneTypes, daysBeforeMonthStart, anniversaryYears, toEmails, ccEmails, sendAt, emailSubject, emailBody, enabled)
+			VALUES (@name, @type, @kind, @types, @lead, @years, @toEmails, @ccEmails, @sendAt, @subject, @body, 1)
 		`);
 	}
 }
@@ -756,16 +910,16 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 function templateSort(a: EmailTemplate, b: EmailTemplate) {
 	const rank = (template: EmailTemplate) => {
 		if (template.kind === "employee_day_of") {
-			return template.milestoneTypes[0] === "birthday" ? 0 : 1;
+			return template.milestoneTypes === "birthday" ? 0 : 1;
 		}
 		if (template.kind === "manager_monthly") {
-			return template.milestoneTypes[0] === "birthday" ? 2 : 3;
+			return template.milestoneTypes === "birthday" ? 2 : 3;
 		}
 		if (template.kind === "bll_monthly") {
-			return template.milestoneTypes[0] === "birthday" ? 4 : 5;
+			return template.milestoneTypes === "birthday" ? 4 : 5;
 		}
 		if (template.kind === "location_monthly") {
-			return template.milestoneTypes[0] === "birthday" ? 6 : 7;
+			return template.milestoneTypes === "birthday" ? 6 : 7;
 		}
 		return 8;
 	};
@@ -808,16 +962,12 @@ export async function saveTemplate(input: SaveTemplateInput) {
 	}
 	const existing = templateRow(existingRow);
 	const kind = existing.kind;
-	const milestoneTypes = milestoneTypesForTemplate(existing);
+	const milestoneTypes = milestoneTypeForTemplate(existing);
 	const request = pool.request();
 	request.input("name", sql.NVarChar(200), input.name);
 	request.input("type", sql.NVarChar(32), storedType(kind, milestoneTypes));
 	request.input("kind", sql.NVarChar(32), kind);
-	request.input(
-		"milestoneTypes",
-		sql.NVarChar(sql.MAX),
-		JSON.stringify(milestoneTypes),
-	);
+	request.input("milestoneTypes", sql.NVarChar(32), milestoneTypes);
 	request.input("lead", sql.Int, input.daysBeforeMonthStart);
 	request.input(
 		"years",
@@ -829,15 +979,14 @@ export async function saveTemplate(input: SaveTemplateInput) {
 		),
 	);
 	request.input(
-		"recipients",
+		"toEmails",
 		sql.NVarChar(sql.MAX),
-		JSON.stringify(
-			kind === "ceo_anniversary"
-				? []
-				: kind === "location_monthly"
-					? [DEFAULT_LOCATION_EMAIL]
-					: input.recipientEmails,
-		),
+		JSON.stringify(kind === "location_monthly" ? input.toEmails : []),
+	);
+	request.input(
+		"ccEmails",
+		sql.NVarChar(sql.MAX),
+		JSON.stringify(kind === "ceo_anniversary" ? [] : input.ccEmails),
 	);
 	request.input("sendAt", sql.NVarChar(5), normalizeSendAt(input.sendAt));
 	request.input("subject", sql.NVarChar(400), input.emailSubject);
@@ -858,7 +1007,8 @@ export async function saveTemplate(input: SaveTemplateInput) {
 				milestoneTypes = @milestoneTypes,
 				daysBeforeMonthStart = @lead,
 				anniversaryYears = @years,
-				recipientEmails = @recipients,
+				toEmails = @toEmails,
+				ccEmails = @ccEmails,
 				sendAt = @sendAt,
 				emailSubject = @subject,
 				emailBody = @body,

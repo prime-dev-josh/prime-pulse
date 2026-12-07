@@ -1,14 +1,20 @@
 import { createServerFn } from "@tanstack/react-start";
+import { buildEmployeeHierarchy } from "#/lib/hierarchy";
 import {
+	listBllPreview,
 	listCeoYearMarks,
+	listEmployees,
 	listLocationPreview,
+	listManagerPreview,
 	listTemplates,
 	saveTemplate,
 	setTemplateEnabled,
 } from "#/server/primepulse";
 import {
+	bllPreviewSchema,
 	ceoYearMarksSchema,
 	locationPreviewSchema,
+	managerPreviewSchema,
 	saveTemplateSchema,
 	setTemplateEnabledSchema,
 } from "#/server/schemas";
@@ -52,7 +58,11 @@ export const getTemplates = createServerFn({ method: "GET" }).handler(
 export const saveEmailTemplate = createServerFn({ method: "POST" })
 	.validator((input: unknown) => {
 		const data = parseInput(saveTemplateSchema, input);
-		return { ...data, recipientEmails: dedupeEmails(data.recipientEmails) };
+		return {
+			...data,
+			toEmails: dedupeEmails(data.toEmails),
+			ccEmails: dedupeEmails(data.ccEmails),
+		};
 	})
 	.handler(async ({ data }) => {
 		await saveTemplate(data);
@@ -70,6 +80,30 @@ export const getCeoYearMarks = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(ceoYearMarksSchema, input))
 	.handler(async ({ data }) =>
 		listCeoYearMarks(data.years, data.daysBeforeMonthStart),
+	);
+
+export const getEmployeeHierarchy = createServerFn({ method: "GET" }).handler(
+	async () => buildEmployeeHierarchy(await listEmployees()),
+);
+
+export const getManagerPreview = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(managerPreviewSchema, input))
+	.handler(async ({ data }) =>
+		listManagerPreview(
+			data.milestoneType,
+			data.daysBeforeMonthStart,
+			data.managerOid,
+		),
+	);
+
+export const getBllPreview = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(bllPreviewSchema, input))
+	.handler(async ({ data }) =>
+		listBllPreview(
+			data.milestoneType,
+			data.daysBeforeMonthStart,
+			data.leaderOid,
+		),
 	);
 
 export const getLocationPreview = createServerFn({ method: "POST" })

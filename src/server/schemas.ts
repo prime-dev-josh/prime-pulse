@@ -29,7 +29,8 @@ export const saveTemplateSchema = z
 		kind: templateKind,
 		daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
 		anniversaryYears: z.array(z.number().int().min(1).max(80)).default([]),
-		recipientEmails: z
+		toEmails: z.array(email).max(50).default([]),
+		ccEmails: z
 			.array(z.union([email, roleCcToken]))
 			.max(50)
 			.default([]),
@@ -78,6 +79,18 @@ export const ceoYearMarksSchema = z.object({
 });
 
 export const locationPreviewSchema = z.object({
+	milestoneType: z.enum(["birthday", "anniversary"]),
+	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+});
+
+export const bllPreviewSchema = z.object({
+	leaderOid: z.string().trim().max(128).optional(),
+	milestoneType: z.enum(["birthday", "anniversary"]),
+	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+});
+
+export const managerPreviewSchema = z.object({
+	managerOid: z.string().trim().max(128).optional(),
 	milestoneType: z.enum(["birthday", "anniversary"]),
 	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
 });

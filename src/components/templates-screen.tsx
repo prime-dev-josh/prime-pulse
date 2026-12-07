@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { Pause, Play } from "lucide-react";
 import {
 	type ReactNode,
@@ -33,8 +38,7 @@ import {
 } from "#/lib/email-body";
 import {
 	DEFAULT_CEO_EMAIL,
-	DEFAULT_LOCATION_EMAIL,
-	DEFAULT_LOCATION_RECIPIENT,
+	isEmailAddress,
 	parseNotifyList,
 	ROLE_CC,
 	ROLE_CC_TOKENS,
@@ -51,26 +55,70 @@ import {
 	DEFAULT_SEND_AT,
 	isCeoKind,
 	isFixedRecipientKind,
+	isLocationKind,
 	isMonthlyKind,
 	MILESTONE_BADGE,
 	TEMPLATE_KIND_COPY,
 } from "#/lib/types";
 import { cn } from "#/lib/utils";
 import {
+	getBllPreview,
 	getCeoYearMarks,
 	getLocationPreview,
+	getManagerPreview,
 	getTemplates,
 	saveEmailTemplate,
 	setEmailTemplateEnabled,
 } from "#/server/functions";
 
+function personOptionLabel(person: {
+	displayName: string;
+	email: string | null;
+}) {
+	return person.email
+		? `${person.displayName} · ${person.email}`
+		: person.displayName;
+}
+
+function PreviewToSelect({
+	label,
+	people,
+	value,
+	onChange,
+}: {
+	label: string;
+	people: Array<{
+		associateOID: string;
+		displayName: string;
+		email: string | null;
+	}>;
+	value: string;
+	onChange: (oid: string) => void;
+}) {
+	return (
+		<select
+			aria-label={label}
+			value={value}
+			onChange={(event) => onChange(event.target.value)}
+			className="max-w-full min-w-0 flex-1 rounded-md border border-[var(--line)] bg-card px-2 py-1 text-xs text-[var(--brand-ink)]"
+		>
+			{people.map((person) => (
+				<option key={person.associateOID} value={person.associateOID}>
+					{personOptionLabel(person)}
+				</option>
+			))}
+		</select>
+	);
+}
+
 type FormState = {
 	id?: number;
 	name: string;
 	kind: TemplateKind;
-	milestoneTypes: MilestoneType[];
+	milestoneTypes: MilestoneType;
 	daysBeforeMonthStart: number;
 	anniversaryYearsText: string;
+	toText: string;
 	recipientText: string;
 	sendAt: string;
 	emailSubject: string;
@@ -103,7 +151,7 @@ function defaultBody(kind: TemplateKind) {
 		return "Hi {{leaderName}},\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
 	if (kind === "location_monthly") {
-		return "Hi Jennifer,\n\nThese teammates in {{state}} have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
+		return "Hi,\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
 	return "These teammates are marking milestones in {{month}}:\n\n{{employeeList}}";
 }
@@ -112,9 +160,10 @@ function emptyForm(kind: TemplateKind = "employee_day_of"): FormState {
 	return {
 		name: "",
 		kind,
-		milestoneTypes: [],
+		milestoneTypes: kind === "ceo_anniversary" ? "anniversary" : "birthday",
 		daysBeforeMonthStart: 14,
 		anniversaryYearsText: DEFAULT_ANNIVERSARY_YEARS.join(", "),
+		toText: "",
 		recipientText: "",
 		sendAt: DEFAULT_SEND_AT,
 		emailSubject: defaultSubject(kind),
@@ -146,37 +195,30 @@ function ordinal(value: number) {
 	return "th";
 }
 
-function employeeTypeLabel(types: MilestoneType[]) {
-	if (types.length === 1 && types[0] === "birthday") return "birthday";
-	if (types.length === 1 && types[0] === "anniversary")
-		return "work anniversary";
-	return "birthday or anniversary";
+function employeeTypeLabel(type: MilestoneType) {
+	if (type === "birthday") return "birthday";
+	return "work anniversary";
 }
 
-function templateBlurb(kind: TemplateKind, types: MilestoneType[]) {
+function templateBlurb(kind: TemplateKind, type: MilestoneType) {
 	if (kind === "employee_day_of") {
-		if (types[0] === "birthday")
-			return "Sent to the employee on their birthday.";
-		if (types[0] === "anniversary")
-			return "Sent to the employee on their work anniversary.";
+		if (type === "birthday") return "Sent to the employee on their birthday.";
+		return "Sent to the employee on their work anniversary.";
 	}
 	if (kind === "manager_monthly") {
-		if (types[0] === "birthday")
+		if (type === "birthday")
 			return "Sent to each manager ahead of the month, listing upcoming birthdays.";
-		if (types[0] === "anniversary")
-			return "Sent to each manager ahead of the month, listing upcoming work anniversaries.";
+		return "Sent to each manager ahead of the month, listing upcoming work anniversaries.";
 	}
 	if (kind === "bll_monthly") {
-		if (types[0] === "birthday")
+		if (type === "birthday")
 			return "Sent to each business line leader ahead of the month, listing upcoming birthdays.";
-		if (types[0] === "anniversary")
-			return "Sent to each business line leader ahead of the month, listing upcoming work anniversaries.";
+		return "Sent to each business line leader ahead of the month, listing upcoming work anniversaries.";
 	}
 	if (kind === "location_monthly") {
-		if (types[0] === "birthday")
-			return "Sent to Jennifer Marie Allen-Johns ahead of the month, one birthday report per state.";
-		if (types[0] === "anniversary")
-			return "Sent to Jennifer Marie Allen-Johns ahead of the month, one work-anniversary report per state.";
+		if (type === "birthday")
+			return "Sent to the addresses you add ahead of the month, listing upcoming birthdays by state.";
+		return "Sent to the addresses you add ahead of the month, listing upcoming work anniversaries by state.";
 	}
 	return TEMPLATE_KIND_COPY[kind].blurb;
 }
@@ -193,15 +235,11 @@ function ruleSummary(template: EmailTemplate) {
 	}
 	if (isMonthlyKind(template.kind)) {
 		const focus =
-			template.milestoneTypes.length === 1 &&
-			template.milestoneTypes[0] === "birthday"
-				? "birthdays"
-				: template.milestoneTypes.length === 1 &&
-						template.milestoneTypes[0] === "anniversary"
-					? "anniversaries"
-					: "birthdays and anniversaries";
+			template.milestoneTypes === "birthday" ? "birthdays" : "anniversaries";
 		if (template.kind === "location_monthly") {
-			return `To Jennifer Marie Allen-Johns, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, one report per state for ${focus} in the coming month.`;
+			const addresses = template.toEmails.filter(isEmailAddress);
+			const to = addresses.length ? addresses.join(", ") : "addresses you add";
+			return `To ${to}, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, listing ${focus} by state in the coming month.`;
 		}
 		const audience =
 			template.kind === "bll_monthly"
@@ -260,15 +298,14 @@ function TemplateCard({
 					</h3>
 					{(template.kind === "employee_day_of" ||
 						isMonthlyKind(template.kind)) &&
-					template.milestoneTypes.length === 1 &&
-					template.milestoneTypes[0] ? (
+					template.milestoneTypes ? (
 						<span
 							className={cn(
 								"inline-flex rounded-full px-2 py-0.5 text-xs font-medium",
-								MILESTONE_BADGE[template.milestoneTypes[0]].className,
+								MILESTONE_BADGE[template.milestoneTypes].className,
 							)}
 						>
-							{MILESTONE_BADGE[template.milestoneTypes[0]].label}
+							{MILESTONE_BADGE[template.milestoneTypes].label}
 						</span>
 					) : null}
 				</div>
@@ -361,10 +398,21 @@ export function TemplatesScreen() {
 	});
 	const [form, setForm] = useState<FormState>(emptyForm());
 	const [panel, setPanel] = useState<"list" | "form">("list");
+	const [leaderOid, setLeaderOid] = useState("");
+	const [managerOid, setManagerOid] = useState("");
 	const [imagePanel, setImagePanel] = useState(false);
 	const [imageUrl, setImageUrl] = useState("");
 	const bodyField = useRef<EmailBodyEditorHandle>(null);
-	const { emails, invalid } = parseNotifyList(form.recipientText);
+	const { emails, invalid: ccInvalid } = parseNotifyList(form.recipientText);
+	const toParsed = parseNotifyList(form.toText);
+	const toEmails = toParsed.emails.filter(isEmailAddress);
+	const toInvalid = [
+		...toParsed.invalid,
+		...toParsed.emails.filter((item) => !isEmailAddress(item)),
+	];
+	const invalid = isLocationKind(form.kind)
+		? [...toInvalid, ...ccInvalid]
+		: ccInvalid;
 	const years = parseYears(form.anniversaryYearsText);
 	const canSave =
 		form.id != null &&
@@ -404,39 +452,92 @@ export function TemplatesScreen() {
 	const locationMarks = useQuery({
 		queryKey: [
 			"location-preview",
-			form.milestoneTypes[0],
+			form.milestoneTypes,
 			form.daysBeforeMonthStart,
 		],
 		queryFn: () =>
 			getLocationPreview({
 				data: {
-					milestoneType: form.milestoneTypes[0] ?? "birthday",
+					milestoneType: form.milestoneTypes,
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
 				},
 			}),
 		enabled: form.kind === "location_monthly",
 		retry: false,
 	});
+	const managerPreview = useQuery({
+		queryKey: [
+			"manager-preview",
+			managerOid,
+			form.milestoneTypes,
+			form.daysBeforeMonthStart,
+		],
+		queryFn: () =>
+			getManagerPreview({
+				data: {
+					managerOid: managerOid || undefined,
+					milestoneType: form.milestoneTypes,
+					daysBeforeMonthStart: form.daysBeforeMonthStart,
+				},
+			}),
+		enabled: panel === "form" && form.kind === "manager_monthly",
+		placeholderData: keepPreviousData,
+		retry: false,
+	});
+	const bllPreview = useQuery({
+		queryKey: [
+			"bll-preview",
+			leaderOid,
+			form.milestoneTypes,
+			form.daysBeforeMonthStart,
+		],
+		queryFn: () =>
+			getBllPreview({
+				data: {
+					leaderOid: leaderOid || undefined,
+					milestoneType: form.milestoneTypes,
+					daysBeforeMonthStart: form.daysBeforeMonthStart,
+				},
+			}),
+		enabled: panel === "form" && form.kind === "bll_monthly",
+		placeholderData: keepPreviousData,
+		retry: false,
+	});
 	const preview = useMemo(() => {
 		const sample = previewPlaceholders(
 			form.kind,
 			formatDate,
-			form.milestoneTypes[0],
+			form.milestoneTypes,
 		);
 		const values =
 			form.kind === "ceo_anniversary" && ceoMarks.data
 				? { ...sample, ...ceoMarks.data }
 				: form.kind === "location_monthly" && locationMarks.data
 					? { ...sample, ...locationMarks.data }
-					: sample;
+					: form.kind === "bll_monthly" && bllPreview.data
+						? { ...sample, ...bllPreview.data }
+						: form.kind === "manager_monthly" && managerPreview.data
+							? { ...sample, ...managerPreview.data }
+							: sample;
+		const selectedLeader = bllPreview.data?.leaders.find(
+			(leader) => leader.associateOID === (bllPreview.data?.selectedOid ?? ""),
+		);
+		const selectedManager = managerPreview.data?.managers.find(
+			(manager) =>
+				manager.associateOID === (managerPreview.data?.selectedOid ?? ""),
+		);
 		const to = isCeoKind(form.kind)
 			? DEFAULT_CEO_EMAIL
 			: form.kind === "location_monthly"
-				? `${DEFAULT_LOCATION_RECIPIENT} · ${DEFAULT_LOCATION_EMAIL}`
+				? toEmails.join(", ") || "Add recipient emails"
 				: form.kind === "manager_monthly"
-					? "Manager (ADP reports-to)"
+					? selectedManager
+						? personOptionLabel(selectedManager)
+						: "Select a manager"
 					: form.kind === "bll_monthly"
-						? "Business line leader (ADP reports-to chain)"
+						? selectedLeader
+							? personOptionLabel(selectedLeader)
+							: "Select a BL Leader"
 						: "Employee work email";
 		const cc = isFixedRecipientKind(form.kind)
 			? []
@@ -454,12 +555,15 @@ export function TemplatesScreen() {
 		};
 	}, [
 		emails,
+		toEmails,
 		form.emailBody,
 		form.emailSubject,
 		form.kind,
 		form.milestoneTypes,
 		ceoMarks.data,
 		locationMarks.data,
+		bllPreview.data,
+		managerPreview.data,
 	]);
 
 	async function refresh() {
@@ -475,10 +579,16 @@ export function TemplatesScreen() {
 					kind: form.kind,
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
 					anniversaryYears: form.kind === "ceo_anniversary" ? years : [],
-					recipientEmails: isCeoKind(form.kind)
+					toEmails: isLocationKind(form.kind) ? toEmails : [],
+					ccEmails: isCeoKind(form.kind)
 						? []
-						: form.kind === "location_monthly"
-							? [DEFAULT_LOCATION_EMAIL]
+						: isLocationKind(form.kind)
+							? emails.filter(
+									(item) =>
+										item === "{{businessLineLeaderEmail}}" ||
+										item === "{{ceoEmail}}" ||
+										isEmailAddress(item),
+								)
 							: emails,
 					sendAt: normalizeSendAt(form.sendAt),
 					emailSubject: form.emailSubject.trim(),
@@ -545,7 +655,8 @@ export function TemplatesScreen() {
 			milestoneTypes: template.milestoneTypes,
 			daysBeforeMonthStart: template.daysBeforeMonthStart,
 			anniversaryYearsText: template.anniversaryYears.join(", "),
-			recipientText: template.recipientEmails.join("\n"),
+			toText: template.toEmails.join("\n"),
+			recipientText: template.ccEmails.join("\n"),
 			sendAt: normalizeSendAt(template.sendAt),
 			emailSubject: template.emailSubject,
 			emailBody: template.emailBody,
@@ -580,7 +691,7 @@ export function TemplatesScreen() {
 	function tokenPills(field: "emailSubject" | "emailBody", extra?: ReactNode) {
 		const tokens = PLACEHOLDERS[form.kind].filter((item) => {
 			if (field !== "emailBody" && item.subject === false) return false;
-			if (item.when && !form.milestoneTypes.includes(item.when)) return false;
+			if (item.when && form.milestoneTypes !== item.when) return false;
 			return true;
 		});
 		return (
@@ -653,9 +764,19 @@ export function TemplatesScreen() {
 	function recipientPills() {
 		if (isFixedRecipientKind(form.kind)) return null;
 		const selected = new Set(emails);
+		const pills =
+			form.kind === "bll_monthly"
+				? ROLE_CC.filter((item) => item.token === "{{ceoEmail}}")
+				: form.kind === "location_monthly"
+					? ROLE_CC.filter(
+							(item) =>
+								item.token === "{{businessLineLeaderEmail}}" ||
+								item.token === "{{ceoEmail}}",
+						)
+					: ROLE_CC;
 		return (
 			<div className="flex flex-wrap gap-1">
-				{ROLE_CC.map((item) => (
+				{pills.map((item) => (
 					<button
 						key={item.token}
 						type="button"
@@ -845,6 +966,28 @@ export function TemplatesScreen() {
 										</div>
 									) : null}
 								</div>
+								{isLocationKind(form.kind) ? (
+									<div className="space-y-1.5">
+										<Label htmlFor="to-recipients">To</Label>
+										<Textarea
+											id="to-recipients"
+											value={form.toText}
+											onChange={(event) =>
+												setForm({
+													...form,
+													toText: event.target.value,
+												})
+											}
+											placeholder="one address per line"
+											className="min-h-16 bg-card"
+										/>
+										{toInvalid.length > 0 ? (
+											<p className="text-xs text-destructive">
+												Not an email: {toInvalid.join(", ")}
+											</p>
+										) : null}
+									</div>
+								) : null}
 								{isFixedRecipientKind(form.kind) ? null : (
 									<div className="space-y-1.5">
 										<Label htmlFor="recipients">CC</Label>
@@ -861,9 +1004,9 @@ export function TemplatesScreen() {
 											placeholder="optional extra addresses"
 											className="min-h-16 bg-card"
 										/>
-										{invalid.length > 0 ? (
+										{ccInvalid.length > 0 ? (
 											<p className="text-xs text-destructive">
-												Not an email: {invalid.join(", ")}
+												Not an email: {ccInvalid.join(", ")}
 											</p>
 										) : null}
 									</div>
@@ -958,11 +1101,36 @@ export function TemplatesScreen() {
 								body={preview.body}
 								media={form.emailMedia}
 								to={preview.to}
+								toControl={
+									form.kind === "bll_monthly" &&
+									(bllPreview.data?.leaders.length ?? 0) > 0 ? (
+										<PreviewToSelect
+											label="Preview BL Leader"
+											people={bllPreview.data?.leaders ?? []}
+											value={bllPreview.data?.selectedOid ?? leaderOid}
+											onChange={setLeaderOid}
+										/>
+									) : form.kind === "manager_monthly" &&
+										(managerPreview.data?.managers.length ?? 0) > 0 ? (
+										<PreviewToSelect
+											label="Preview manager"
+											people={managerPreview.data?.managers ?? []}
+											value={managerPreview.data?.selectedOid ?? managerOid}
+											onChange={setManagerOid}
+										/>
+									) : undefined
+								}
 								cc={preview.cc}
 								hint={
 									form.kind === "ceo_anniversary"
 										? "Everyone marking a chosen milestone in the coming month. Nothing is sent."
-										: "Sample wording. Nothing is sent."
+										: form.kind === "bll_monthly"
+											? "Preview for the selected BL Leader. Nothing is sent."
+											: form.kind === "manager_monthly"
+												? "Preview for the selected manager. Nothing is sent."
+												: form.kind === "location_monthly"
+													? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
+													: "Sample wording. Nothing is sent."
 								}
 							/>
 						</div>

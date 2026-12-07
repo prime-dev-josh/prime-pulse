@@ -56,10 +56,10 @@ function renderBodyHtml(body: string, media: BodyMedia[]) {
 	for (const block of blocks) {
 		if (block.type === "text") {
 			for (const paragraph of paragraphs(block.value)) {
-				const rows = parseEmployeeList(paragraph);
+				const list = parseEmployeeList(paragraph);
 				parts.push(
-					rows
-						? renderEmployeeTable(rows)
+					list
+						? renderEmployeeTable(list.rows, list.title)
 						: `<p style="margin:0 0 14px;font:15px/1.6 ${FONT};color:${INK}">${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`,
 				);
 			}
@@ -84,20 +84,29 @@ type EmployeeListRow = {
 	office: string;
 };
 
-function parseEmployeeList(text: string): EmployeeListRow[] | null {
+function parseEmployeeList(
+	text: string,
+): { title: string | null; rows: EmployeeListRow[] } | null {
 	const lines = text
 		.replace(/\r\n/g, "\n")
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean);
 	if (lines.length === 0) return null;
+	let title: string | null = null;
+	let start = 0;
+	if (lines[0] && !parseEmployeeListLine(lines[0])) {
+		title = lines[0];
+		start = 1;
+	}
+	if (start >= lines.length) return null;
 	const rows: EmployeeListRow[] = [];
-	for (const line of lines) {
+	for (const line of lines.slice(start)) {
 		const row = parseEmployeeListLine(line);
 		if (!row) return null;
 		rows.push(row);
 	}
-	return rows;
+	return { title, rows };
 }
 
 function parseEmployeeListLine(line: string): EmployeeListRow | null {
@@ -124,7 +133,7 @@ function parseEmployeeListLine(line: string): EmployeeListRow | null {
 	return { name, kind, date, years, office };
 }
 
-function renderEmployeeTable(rows: EmployeeListRow[]) {
+function renderEmployeeTable(rows: EmployeeListRow[], titleOverride?: string | null) {
 	const showYears = rows.some((row) => row.years);
 	const showKind = new Set(rows.map((row) => row.kind)).size > 1;
 	const columns = [
@@ -138,7 +147,7 @@ function renderEmployeeTable(rows: EmployeeListRow[]) {
 		...(showYears ? [{ key: "years", label: "Years", width: "12%" }] : []),
 		{ key: "office", label: "Office", width: "auto" },
 	] as const;
-	const title = tableTitle(rows);
+	const title = titleOverride?.trim() || tableTitle(rows);
 	const head = columns
 		.map(
 			(column) =>

@@ -1,5 +1,5 @@
 import { Mail } from "lucide-react";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { BodyMedia } from "#/lib/email-body";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 
@@ -8,6 +8,7 @@ export function EmailPreviewFrame({
 	body,
 	media = [],
 	to,
+	toControl,
 	cc = [],
 	hint,
 }: {
@@ -15,6 +16,7 @@ export function EmailPreviewFrame({
 	body: string;
 	media?: BodyMedia[];
 	to: string;
+	toControl?: ReactNode;
 	cc?: string[];
 	hint: string;
 }) {
@@ -41,12 +43,13 @@ export function EmailPreviewFrame({
 					<span>Preview (sample): {subject.trim() || "Subject"}</span>
 				</p>
 				<p className="text-xs text-[var(--sea-ink-soft)]">{hint}</p>
-				<p className="text-xs text-[var(--sea-ink-soft)]">
-					<span className="font-semibold uppercase tracking-wide">To</span> {to}
+				<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--sea-ink-soft)]">
+					<span className="font-semibold uppercase tracking-wide">To</span>
+					{toControl ?? to}
 					{cc.length ? (
 						<>
-							{" · "}
-							<span className="font-semibold uppercase tracking-wide">Cc</span>{" "}
+							<span aria-hidden="true">·</span>
+							<span className="font-semibold uppercase tracking-wide">Cc</span>
 							{cc.join(", ")}
 						</>
 					) : null}

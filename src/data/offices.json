@@ -1,265 +1,274 @@
 {
-	"offices": [
-		{
-			"officeName": "Connecticut - Wethersfield",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "George Miller",
-			"latitude": 41.712568,
-			"longitude": -72.645617,
-			"state": "CT",
-			"adpCode": "CT01"
-		},
-		{
-			"officeName": "Florida - Jacksonville (Headquarters)",
-			"hours": "M-Th: 8:00 a.m. - 5:00 p.m. EST, F: 8:00 a.m. - 12:00 p.m. EST",
-			"officeManager": "Brad Davis",
-			"latitude": 30.258174,
-			"longitude": -81.462579,
-			"state": "FL",
-			"adpCode": "FL02"
-		},
-		{
-			"officeName": "Florida - Lake Worth/West Palm Beach Office",
-			"hours": "M-Th: 7:30 a.m. - 5:00 p.m. EST, F: 7:30 a.m. - 11:30 a.m. EST",
-			"officeManager": "Allison Glunt",
-			"latitude": 26.617403,
-			"longitude": -80.17718,
-			"state": "FL",
-			"adpCode": "FL04"
-		},
-		{
-			"officeName": "Florida - Maitland Office",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Douglas Petty",
-			"latitude": 28.634836,
-			"longitude": -81.39162,
-			"state": "FL",
-			"adpCode": "FL05"
-		},
-		{
-			"officeName": "Florida - Orlando Office",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": null,
-			"longitude": null,
-			"state": "FL",
-			"adpCode": "FL03"
-		},
-		{
-			"officeName": "Florida - Pensacola Office",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Christina Hannon",
-			"latitude": 30.405826,
-			"longitude": -87.235478,
-			"state": "FL",
-			"adpCode": "FL08"
-		},
-		{
-			"officeName": "Florida - Tampa Office",
-			"hours": "M-Th: 8:00 a.m. - 5:00 p.m. EST, F: 8:00 a.m. - 12:00 p.m. EST",
-			"officeManager": "Kenneth Muzyk",
-			"latitude": 27.9516,
-			"longitude": -82.527,
-			"state": "FL",
-			"adpCode": "FL06"
-		},
-		{
-			"officeName": "Georgia - Atlanta",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": 33.91982362,
-			"longitude": -84.36197263,
-			"state": "GA",
-			"adpCode": null
-		},
-		{
-			"officeName": "Indiana - Clarksville",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": 38.303322,
-			"longitude": -85.770017,
-			"state": "IN",
-			"adpCode": null
-		},
-		{
-			"officeName": "Indiana - Indianapolis",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Shelly Wakefield",
-			"latitude": 39.8500092,
-			"longitude": -86.1187503,
-			"state": "IN",
-			"adpCode": "IN02"
-		},
-		{
-			"officeName": "Indiana - New Albany",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Andrew Bohlen",
-			"latitude": 38.294083,
-			"longitude": -85.804754,
-			"state": "IN",
-			"adpCode": "IN01"
-		},
-		{
-			"officeName": "Kentucky - Fort Mitchell",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Craig Walker",
-			"latitude": 39.042999,
-			"longitude": -84.569541,
-			"state": "KY",
-			"adpCode": "KY03"
-		},
-		{
-			"officeName": "Kentucky - Lexington",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Alan Leake",
-			"latitude": 38.065186,
-			"longitude": -84.47539922,
-			"state": "KY",
-			"adpCode": "KY01"
-		},
-		{
-			"officeName": "Kentucky - Louisville",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Michael Harris",
-			"latitude": 38.21242377,
-			"longitude": -85.57025939,
-			"state": "KY",
-			"adpCode": "KY02"
-		},
-		{
-			"officeName": "Maryland - Baltimore",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Ed Chamberlayne",
-			"latitude": 39.248837,
-			"longitude": -76.713531,
-			"state": "MD",
-			"adpCode": "MD01"
-		},
-		{
-			"officeName": "New York - Albany - KB Engineering, P.C.",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Doug Cole",
-			"latitude": 42.682466,
-			"longitude": -73.848115,
-			"state": "NY",
-			"adpCode": "NY01"
-		},
-		{
-			"officeName": "North Carolina - Raleigh",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": 35.78786294,
-			"longitude": -78.77930723,
-			"state": "NC",
-			"adpCode": null
-		},
-		{
-			"officeName": "Ohio - Akron",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Julie Panichi",
-			"latitude": 41.10267,
-			"longitude": -81.586287,
-			"state": "OH",
-			"adpCode": "OH03"
-		},
-		{
-			"officeName": "Ohio - Cincinnati",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Kyle Jordan",
-			"latitude": 39.19699999,
-			"longitude": -84.4576874,
-			"state": "OH",
-			"adpCode": "OH02"
-		},
-		{
-			"officeName": "Ohio - Columbus",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Geoff Alken",
-			"latitude": 40.140737,
-			"longitude": -82.965628,
-			"state": "OH",
-			"adpCode": "OH01"
-		},
-		{
-			"officeName": "Ohio - Columbus Materials Testing Lab",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": 40.09002772,
-			"longitude": -82.99118912,
-			"state": "OH",
-			"adpCode": "LABFL"
-		},
-		{
-			"officeName": "Pennsylvania - Harrisburg",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Cody Sturm",
-			"latitude": 40.30817707,
-			"longitude": -76.84611457,
-			"state": "PA",
-			"adpCode": "PA01"
-		},
-		{
-			"officeName": "Pennsylvania - Pittsburgh",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Stan Nalitz",
-			"latitude": 40.42787399,
-			"longitude": -79.98418047,
-			"state": "PA",
-			"adpCode": "PA02"
-		},
-		{
-			"officeName": "South Carolina - Bluffton",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Craig Miller",
-			"latitude": null,
-			"longitude": null,
-			"state": "SC",
-			"adpCode": "SC01"
-		},
-		{
-			"officeName": "Tennessee - Memphis",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": 35.14684584,
-			"longitude": -90.0491696,
-			"state": "TN",
-			"adpCode": null
-		},
-		{
-			"officeName": "Tennessee - Nashville",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": null,
-			"latitude": 36.03292277,
-			"longitude": -86.80385572,
-			"state": "TN",
-			"adpCode": null
-		},
-		{
-			"officeName": "Virginia - Fairfax",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Nitisha Parajuli",
-			"latitude": 38.872266,
-			"longitude": -77.36854,
-			"state": "VA",
-			"adpCode": "VA01"
-		},
-		{
-			"officeName": "Virginia - Norfolk",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Giles Yokel",
-			"latitude": 36.85443836,
-			"longitude": -76.28930817,
-			"state": "VA",
-			"adpCode": "VA05"
-		},
-		{
-			"officeName": "Virginia - Richmond",
-			"hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
-			"officeManager": "Jenny Copp",
-			"latitude": 37.65476111,
-			"longitude": -77.40172696,
-			"state": "VA",
-			"adpCode": "VA02"
-		}
-	]
+  "offices": [
+    {
+      "officeName": "Connecticut - Wethersfield",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "George Miller",
+      "latitude": 41.712568,
+      "longitude": -72.645617,
+      "state": "CT",
+      "adpCode": "CT01"
+    },
+    {
+      "officeName": "Florida - Jacksonville (Headquarters)",
+      "hours": "M-Th: 8:00 a.m. - 5:00 p.m. EST, F: 8:00 a.m. - 12:00 p.m. EST",
+      "officeManager": "Brad Davis",
+      "latitude": 30.258174,
+      "longitude": -81.462579,
+      "state": "FL",
+      "adpCode": "FL02"
+    },
+    {
+      "officeName": "Florida - Lake Worth/West Palm Beach Office",
+      "hours": "M-Th: 7:30 a.m. - 5:00 p.m. EST, F: 7:30 a.m. - 11:30 a.m. EST",
+      "officeManager": "Allison Glunt",
+      "latitude": 26.617403,
+      "longitude": -80.17718,
+      "state": "FL",
+      "adpCode": "FL06"
+    },
+    {
+      "officeName": "Florida - Maitland Office",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Douglas Petty",
+      "latitude": 28.634836,
+      "longitude": -81.39162,
+      "state": "FL",
+      "adpCode": "FL05"
+    },
+    {
+      "officeName": "Florida - Orlando Office",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": null,
+      "longitude": null,
+      "state": "FL",
+      "adpCode": "FL03"
+    },
+    {
+      "officeName": "Florida - Pensacola Office",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Christina Hannon",
+      "latitude": 30.405826,
+      "longitude": -87.235478,
+      "state": "FL",
+      "adpCode": "FL01"
+    },
+    {
+      "officeName": "Florida - Tampa Office",
+      "hours": "M-Th: 8:00 a.m. - 5:00 p.m. EST, F: 8:00 a.m. - 12:00 p.m. EST",
+      "officeManager": "Kenneth Muzyk",
+      "latitude": 27.9516,
+      "longitude": -82.527,
+      "state": "FL",
+      "adpCode": "FLFDT"
+    },
+    {
+      "officeName": "Georgia - Atlanta",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": 33.91982362,
+      "longitude": -84.36197263,
+      "state": "GA",
+      "adpCode": null
+    },
+    {
+      "officeName": "Indiana - Clarksville",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": 38.303322,
+      "longitude": -85.770017,
+      "state": "IN",
+      "adpCode": "IN"
+    },
+    {
+      "officeName": "Indiana - Indianapolis",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Shelly Wakefield",
+      "latitude": 39.8500092,
+      "longitude": -86.1187503,
+      "state": "IN",
+      "adpCode": "IN02"
+    },
+    {
+      "officeName": "Indiana - New Albany",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Andrew Bohlen",
+      "latitude": 38.294083,
+      "longitude": -85.804754,
+      "state": "IN",
+      "adpCode": "IN01"
+    },
+    {
+      "officeName": "Kentucky - Fort Mitchell",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Craig Walker",
+      "latitude": 39.042999,
+      "longitude": -84.569541,
+      "state": "KY",
+      "adpCode": "KY03"
+    },
+    {
+      "officeName": "Kentucky - Lexington",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Alan Leake",
+      "latitude": 38.065186,
+      "longitude": -84.47539922,
+      "state": "KY",
+      "adpCode": "KY01"
+    },
+    {
+      "officeName": "Kentucky - Louisville",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Michael Harris",
+      "latitude": 38.21242377,
+      "longitude": -85.57025939,
+      "state": "KY",
+      "adpCode": "KY02"
+    },
+    {
+      "officeName": "Maryland - Baltimore",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Ed Chamberlayne",
+      "latitude": 39.248837,
+      "longitude": -76.713531,
+      "state": "MD",
+      "adpCode": "MD01"
+    },
+    {
+      "officeName": "New York - Albany - KB Engineering, P.C.",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Doug Cole",
+      "latitude": 42.682466,
+      "longitude": -73.848115,
+      "state": "NY",
+      "adpCode": "NY01"
+    },
+    {
+      "officeName": "North Carolina - Raleigh",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": 35.78786294,
+      "longitude": -78.77930723,
+      "state": "NC",
+      "adpCode": null
+    },
+    {
+      "officeName": "Ohio - Akron",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Julie Panichi",
+      "latitude": 41.10267,
+      "longitude": -81.586287,
+      "state": "OH",
+      "adpCode": "OH03"
+    },
+    {
+      "officeName": "Ohio - Cincinnati",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Kyle Jordan",
+      "latitude": 39.19699999,
+      "longitude": -84.4576874,
+      "state": "OH",
+      "adpCode": "OH02"
+    },
+    {
+      "officeName": "Ohio - Columbus",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Geoff Alken",
+      "latitude": 40.140737,
+      "longitude": -82.965628,
+      "state": "OH",
+      "adpCode": "OH01"
+    },
+    {
+      "officeName": "Ohio - Columbus Materials Testing Lab",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": 40.09002772,
+      "longitude": -82.99118912,
+      "state": "OH",
+      "adpCode": "LABFL"
+    },
+    {
+      "officeName": "Pennsylvania - Harrisburg",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Cody Sturm",
+      "latitude": 40.30817707,
+      "longitude": -76.84611457,
+      "state": "PA",
+      "adpCode": "PA01"
+    },
+    {
+      "officeName": "Pennsylvania - Pittsburgh",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Stan Nalitz",
+      "latitude": 40.42787399,
+      "longitude": -79.98418047,
+      "state": "PA",
+      "adpCode": "PA02"
+    },
+    {
+      "officeName": "South Carolina - Bluffton",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Craig Miller",
+      "latitude": null,
+      "longitude": null,
+      "state": "SC",
+      "adpCode": "SC01"
+    },
+    {
+      "officeName": "Tennessee - Memphis",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": 35.14684584,
+      "longitude": -90.0491696,
+      "state": "TN",
+      "adpCode": null
+    },
+    {
+      "officeName": "Tennessee - Nashville",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": null,
+      "latitude": 36.03292277,
+      "longitude": -86.80385572,
+      "state": "TN",
+      "adpCode": null
+    },
+    {
+      "officeName": "Virginia - Fairfax",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Nitisha Parajuli",
+      "latitude": 38.872266,
+      "longitude": -77.36854,
+      "state": "VA",
+      "adpCode": "VA01"
+    },
+    {
+      "officeName": "Virginia - Norfolk",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Giles Yokel",
+      "latitude": 36.85443836,
+      "longitude": -76.28930817,
+      "state": "VA",
+      "adpCode": "VA05"
+    },
+    {
+      "officeName": "Virginia - Richmond",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "Jenny Copp",
+      "latitude": 37.65476111,
+      "longitude": -77.40172696,
+      "state": "VA",
+      "adpCode": "VA02"
+    },
+    {
+      "officeName": "Remote",
+      "hours": "M-F: 8:00 a.m. - 5:00 p.m. EST",
+      "officeManager": "",
+      "latitude": 0,
+      "longitude": 0,
+      "state": "Remote",
+      "adpCode": "REMOT"
+    }
+  ]
 }
