@@ -37,6 +37,10 @@ import {
   normalizeSendAt,
 } from "#/lib/dates";
 import {
+  EMPLOYEE_SEND_WINDOW_MINUTES,
+  addMinutesToClock,
+} from "#/lib/employee-send-time";
+import {
   BODY_IMAGE_ACCEPT,
   type BodyMedia,
   isAllowedImageUrl,
@@ -73,9 +77,11 @@ import {
   getBllPreview,
   getCeoYearMarks,
   getCurrentUser,
+  getEmployeeOptions,
   getLocationPreview,
   getManagerPreview,
   getTemplates,
+  prepareTemplateTest,
   saveEmailTemplate,
   sendTemplateTest,
   setEmailTemplateEnabled,
@@ -88,6 +94,28 @@ function personOptionLabel(person: {
   return person.email
     ? `${person.displayName} · ${person.email}`
     : person.displayName;
+}
+
+type TestDraft = {
+  to: string;
+  kind: TemplateKind;
+  ccEmails: string[];
+  personOid: string;
+  subject: string;
+  body: string;
+  emailMedia: BodyMedia[];
+};
+
+function testPayload(draft: TestDraft) {
+  return {
+    to: draft.to.trim(),
+    kind: draft.kind,
+    ccEmails: draft.ccEmails,
+    personOid: draft.personOid.trim() || undefined,
+    subject: draft.subject,
+    body: draft.body,
+    emailMedia: draft.emailMedia,
+  };
 }
 
 function PreviewToSelect({
@@ -238,10 +266,16 @@ function monthLeadCopy(days: number) {
   return `${days} day${days === 1 ? "" : "s"} before the first of the month`;
 }
 
+function employeeSendWindowLabel(sendAt: string) {
+  const start = formatSendAt(sendAt);
+  const end = formatSendAt(addMinutesToClock(sendAt, EMPLOYEE_SEND_WINDOW_MINUTES));
+  return `between ${start} and ${end} ET`;
+}
+
 function ruleSummary(template: EmailTemplate) {
   const at = `at ${formatSendAt(template.sendAt)} ET`;
   if (template.kind === "employee_day_of") {
-    return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, ${at}.`;
+    return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, ${employeeSendWindowLabel(template.sendAt)} (a unique minute per person; not on the quarter-hour).`;
   }
   if (isMonthlyKind(template.kind)) {
     const focus =
@@ -262,6 +296,9 @@ function ruleSummary(template: EmailTemplate) {
 
 function nextSendLine(template: EmailTemplate) {
   if (!template.enabled) return "Paused.";
+  if (template.kind === "employee_day_of") {
+    return `Sends ${employeeSendWindowLabel(template.sendAt)}`;
+  }
   return `Sends at ${formatSendAt(template.sendAt)} ET`;
 }
 
@@ -412,8 +449,7 @@ export function TemplatesScreen() {
   const [managerOid, setManagerOid] = useState("");
   const [imagePanel, setImagePanel] = useState(false);
   const [imageUrl, setImageUrl] = useState("");
-  const [testOpen, setTestOpen] = useState(false);
-  const [testAddress, setTestAddress] = useState("");
+  const [testDraft, setTestDraft] = useState<TestDraft | null>(null);
   const currentUser = useQuery({
     queryKey: ["current-user"],
     queryFn: () => getCurrentUser(),
@@ -589,37 +625,85 @@ export function TemplatesScreen() {
     managerPreview.data,
   ]);
 
-  const testSend = useMutation({
-    mutationFn: (to: string) => {
-      console.log("Test queued for", to);
-      return sendTemplateTest({
+  const employeeOptions = useQuery({
+    queryKey: ["employee-options"],
+    queryFn: () => getEmployeeOptions(),
+    enabled: testDraft?.kind === "employee_day_of",
+    retry: false,
+  });
+
+  const testPersonOid = useMemo(() => {
+    if (!testDraft) return "";
+    if (testDraft.personOid) return testDraft.personOid;
+    if (testDraft.kind !== "employee_day_of") return "";
+    const tester = testDraft.to.trim().toLowerCase();
+    return (
+      employeeOptions.data?.find(
+        (person) => person.email?.trim().toLowerCase() === tester,
+      )?.associateOID ?? ""
+    );
+  }, [employeeOptions.data, testDraft]);
+
+  const testMessage = useQuery({
+    queryKey: [
+      "template-test-preview",
+      testDraft?.to,
+      testDraft?.kind,
+      testDraft?.ccEmails.join("\n"),
+      testPersonOid,
+      testDraft?.subject,
+      testDraft?.body,
+      testDraft?.emailMedia.map((item) => item.id).join(","),
+    ],
+    queryFn: () => {
+      if (!testDraft) throw new Error("No test to preview");
+      return prepareTemplateTest({
         data: {
-          to,
-          subject: preview.subject.startsWith("[TEST]")
-            ? preview.subject
-            : `[TEST] ${preview.subject}`,
-          body: preview.body,
-          emailMedia: pruneBodyMedia(form.emailBody, form.emailMedia),
+          ...testPayload(testDraft),
+          personOid: testPersonOid || undefined,
         },
       });
     },
+    enabled: testDraft != null && isEmailAddress(testDraft.to.trim()),
+    retry: false,
+  });
+
+  const testSend = useMutation({
+    mutationFn: (draft: TestDraft) =>
+      sendTemplateTest({
+        data: {
+          ...testPayload(draft),
+          personOid: testPersonOid || undefined,
+        },
+      }),
     onSuccess: () => {
-      toastAction(`Test queued!`);
-      setTestOpen(false);
+      toastAction("Test queued.");
+      setTestDraft(null);
     },
     onError: (error) => {
       toastError(actionErrorMessage(error, "Could not send the test"));
     },
   });
 
-  function startTest() {
+  function openTest() {
     const known = currentUser.data?.email?.trim() ?? "";
-    if (isEmailAddress(known)) {
-      testSend.mutate(known);
-      return;
-    }
-    setTestAddress("");
-    setTestOpen(true);
+    const personOid =
+      form.kind === "manager_monthly"
+        ? (managerPreview.data?.selectedOid ?? managerOid)
+        : form.kind === "bll_monthly"
+          ? (bllPreview.data?.selectedOid ?? leaderOid)
+          : "";
+    setTestDraft({
+      to: known,
+      kind: form.kind,
+      ccEmails: isCeoKind(form.kind) || isLocationKind(form.kind) ? [] : emails,
+      personOid,
+      subject: preview.subject.startsWith("[TEST]")
+        ? preview.subject
+        : `[TEST] ${preview.subject}`,
+      body: preview.body,
+      emailMedia: pruneBodyMedia(form.emailBody, form.emailMedia),
+    });
   }
 
   async function refresh() {
@@ -1178,12 +1262,12 @@ export function TemplatesScreen() {
               />
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] bg-card px-5 py-4">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 {import.meta.env.DEV ? (
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={startTest}
+                    onClick={() => openTest()}
                     disabled={
                       testSend.isPending ||
                       currentUser.isLoading ||
@@ -1191,7 +1275,7 @@ export function TemplatesScreen() {
                       preview.body.trim().length === 0
                     }
                   >
-                    {testSend.isPending ? "Sending test…" : "Send test"}
+                    Send Test Email
                   </Button>
                 ) : null}
                 <Button
@@ -1209,37 +1293,148 @@ export function TemplatesScreen() {
           </form>
         )}
       </div>
-      {import.meta.env.DEV ? (
-        <Dialog open={testOpen} onOpenChange={setTestOpen}>
-          <DialogContent>
+      {import.meta.env.DEV && testDraft ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !testSend.isPending) setTestDraft(null);
+          }}
+        >
+          <DialogContent className="max-h-[min(90vh,880px)] max-w-3xl overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Send a test</DialogTitle>
+              <DialogTitle>Send Test Email</DialogTitle>
               <DialogDescription>
-                No signed-in email was found. Where should this test go?
+                This is the Service Bus message. Nothing is queued until you
+                confirm.
+                {isCeoKind(testDraft.kind) || isLocationKind(testDraft.kind)
+                  ? " This template has no CC in production."
+                  : " CC uses the same hierarchy as production."}
               </DialogDescription>
             </DialogHeader>
-            <Input
-              value={testAddress}
-              onChange={(event) => setTestAddress(event.target.value)}
-              placeholder="name@primeeng.com"
-              autoComplete="email"
-            />
+            <dl className="space-y-3 text-sm">
+              <div className="space-y-1">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                  To
+                </dt>
+                <dd>
+                  {isEmailAddress((currentUser.data?.email ?? "").trim()) ? (
+                    <span className="text-[var(--brand-ink)]">
+                      {testMessage.data?.Recipients.join(", ") ??
+                        testDraft.to.trim()}
+                    </span>
+                  ) : (
+                    <Input
+                      value={testDraft.to}
+                      onChange={(event) =>
+                        setTestDraft((current) =>
+                          current
+                            ? { ...current, to: event.target.value }
+                            : current,
+                        )
+                      }
+                      placeholder="name@primeeng.com"
+                      autoComplete="email"
+                    />
+                  )}
+                </dd>
+              </div>
+              {testDraft.kind === "employee_day_of" &&
+              (employeeOptions.data?.length ?? 0) > 0 ? (
+                <div className="space-y-1">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                    Hierarchy
+                  </dt>
+                  <dd>
+                    <PreviewToSelect
+                      label="Employee to resolve CC from"
+                      people={employeeOptions.data ?? []}
+                      value={testPersonOid}
+                      onChange={(oid) =>
+                        setTestDraft((current) =>
+                          current ? { ...current, personOid: oid } : current,
+                        )
+                      }
+                    />
+                  </dd>
+                </div>
+              ) : null}
+              <div className="space-y-1">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                  CC
+                </dt>
+                <dd className="text-[var(--brand-ink)]">
+                  {testMessage.data
+                    ? testMessage.data.CcRecipients.length
+                      ? testMessage.data.CcRecipients.join(", ")
+                      : "None"
+                    : "None"}
+                  {testMessage.data?.resolvedFor ? (
+                    <p className="mt-1 text-xs text-[var(--sea-ink-soft)]">
+                      Resolved from{" "}
+                      {personOptionLabel(testMessage.data.resolvedFor)}.
+                    </p>
+                  ) : null}
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                  Subject
+                </dt>
+                <dd className="text-[var(--brand-ink)]">
+                  {testMessage.data?.Subject ?? testDraft.subject}
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                  Body
+                </dt>
+                <dd>
+                  {testMessage.data ? (
+                    <iframe
+                      title="Service Bus email body"
+                      sandbox="allow-same-origin"
+                      srcDoc={testMessage.data.Body}
+                      className="h-72 w-full border border-[var(--line)] bg-[#eef0f6]"
+                    />
+                  ) : testMessage.isError ? (
+                    <p className="text-sm text-destructive">
+                      {actionErrorMessage(
+                        testMessage.error,
+                        "Could not build the test message",
+                      )}
+                    </p>
+                  ) : isEmailAddress(testDraft.to.trim()) ? (
+                    <p className="text-sm text-[var(--sea-ink-soft)]">
+                      Preparing the body…
+                    </p>
+                  ) : (
+                    <p className="text-sm text-[var(--sea-ink-soft)]">
+                      Enter an email to build the body.
+                    </p>
+                  )}
+                </dd>
+              </div>
+            </dl>
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setTestOpen(false)}
+                onClick={() => setTestDraft(null)}
+                disabled={testSend.isPending}
               >
                 Cancel
               </Button>
               <Button
                 type="button"
-                onClick={() => testSend.mutate(testAddress.trim())}
+                onClick={() => testSend.mutate(testDraft)}
                 disabled={
-                  testSend.isPending || !isEmailAddress(testAddress.trim())
+                  testSend.isPending ||
+                  !isEmailAddress(testDraft.to.trim()) ||
+                  testMessage.isFetching ||
+                  !testMessage.data
                 }
               >
-                {testSend.isPending ? "Sending test…" : "Send test"}
+                {testSend.isPending ? "Sending test…" : "Queue test"}
               </Button>
             </DialogFooter>
           </DialogContent>

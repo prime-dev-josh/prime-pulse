@@ -70,6 +70,12 @@ export const saveTemplateSchema = z
 
 export const sendTestSchema = z.object({
 	to: email,
+	kind: templateKind,
+	ccEmails: z
+		.array(z.union([email, roleCcToken]))
+		.max(50)
+		.default([]),
+	personOid: z.string().trim().max(128).optional(),
 	subject: z.string().trim().min(1).max(420),
 	body: z.string().trim().min(1).max(20000),
 	emailMedia: z

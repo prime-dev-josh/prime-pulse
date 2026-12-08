@@ -1,4 +1,5 @@
 import { type BodyMedia, splitEmailBody } from "#/lib/email-body";
+import { PRIME_AE_LOGO_WHITE_SRC } from "#/lib/email-logo";
 
 const ORANGE = "#F15D2C";
 const INDIGO = "#243D8A";
@@ -25,15 +26,15 @@ export function renderEmailPreviewHtml({
 	disclaimer?: boolean;
 }) {
 	const heading = subject.trim() || "Preview";
-	const logo = `${origin.replace(/\/$/, "")}/prime-ae-logo-white.png`;
-	return `<!doctype html>
-<html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(heading)}</title></head>
-<body style="margin:0;padding:0;background:#eef0f6">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef0f6" style="background:#eef0f6">
-  <tr><td align="center" style="padding:24px 12px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;background:#ffffff;border:1px solid ${RULE}">
+	const logo =
+		PRIME_AE_LOGO_WHITE_SRC ||
+		`${origin.replace(/\/$/, "")}/prime-ae-logo-white.png`;
+	return `<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef0f6" style="margin:0;padding:0;width:100%;background:#eef0f6;border-collapse:collapse">
+  <tr><td align="center" valign="top" bgcolor="#eef0f6" style="margin:0;padding:24px 12px;background:#eef0f6">
+    <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:640px;background:#ffffff;border-collapse:collapse">
       <tr><td bgcolor="${ORANGE}" style="background:${ORANGE};padding:14px 28px">
-        <img src="${escapeHtml(logo)}" width="150" alt="PRIME AE" style="display:block;border:0;width:150px;height:auto">
+        <img src="${logo}" width="150" height="84" alt="PRIME AE" style="display:block;border:0;outline:none;text-decoration:none;width:150px;height:auto">
       </td></tr>
       <tr><td style="padding:28px 28px 8px">
         <h1 style="margin:0 0 18px;font:800 24px/1.25 ${FONT};color:${INDIGO}">${escapeHtml(heading)}</h1>
@@ -49,7 +50,7 @@ export function renderEmailPreviewHtml({
     </table>
   </td></tr>
 </table>
-</body></html>`;
+`;
 }
 
 function renderBodyHtml(body: string, media: BodyMedia[]) {

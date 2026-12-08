@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 import { buildEmployeeHierarchy } from "#/lib/hierarchy";
+import { DEFAULT_CEO_EMAIL, resolveCeoEmails } from "#/lib/notify";
+import { resolveTemplateCc } from "#/lib/sendDue";
 import { currentUserEmail } from "#/server/currentUser";
 import {
 	listBllPreview,
@@ -59,26 +61,91 @@ export const getCurrentUser = createServerFn({ method: "GET" }).handler(
 	async () => ({ email: await currentUserEmail() }),
 );
 
+async function buildTemplateTestMessage(data: {
+	to: string;
+	kind: Parameters<typeof resolveTemplateCc>[0]["kind"];
+	ccEmails: string[];
+	personOid?: string;
+	subject: string;
+	body: string;
+	emailMedia: Parameters<typeof renderEmailPreviewHtml>[0]["media"];
+}) {
+	if (process.env.NODE_ENV === "production") {
+		throw new Error("Test send is only available in local dev");
+	}
+	const to = data.to.trim();
+	const subject = data.subject.startsWith("[TEST]")
+		? data.subject
+		: `[TEST] ${data.subject}`;
+	const employees = await listEmployees();
+	const ceoEmails = resolveCeoEmails(
+		employees,
+		process.env.PRIME_CEO_EMAIL?.trim() || DEFAULT_CEO_EMAIL,
+	);
+	const wanted = data.personOid?.trim() ?? "";
+	let person =
+		employees.find((employee) => employee.associateOID === wanted) ?? null;
+	if (!person && data.kind === "employee_day_of") {
+		const tester = to.toLowerCase();
+		person =
+			employees.find(
+				(employee) => employee.email?.trim().toLowerCase() === tester,
+			) ?? null;
+	}
+	const cc = resolveTemplateCc(
+		{ kind: data.kind, ccEmails: data.ccEmails },
+		person,
+		employees,
+		ceoEmails,
+	);
+	return {
+		Subject: subject,
+		Body: renderEmailPreviewHtml({
+			subject,
+			body: data.body,
+			media: data.emailMedia,
+			origin: process.env.PUBLIC_APP_ORIGIN?.trim() || "",
+			disclaimer: false,
+		}),
+		Recipients: [to],
+		CcRecipients: cc,
+		resolvedFor: person
+			? { displayName: person.displayName, email: person.email }
+			: null,
+	};
+}
+
+export const getEmployeeOptions = createServerFn({ method: "GET" }).handler(
+	async () => {
+		const employees = await listEmployees();
+		return employees
+			.filter((employee) => employee.associateOID)
+			.sort((a, b) =>
+				a.displayName.localeCompare(b.displayName, undefined, {
+					sensitivity: "base",
+				}),
+			)
+			.map((employee) => ({
+				associateOID: employee.associateOID,
+				displayName: employee.displayName,
+				email: employee.email,
+			}));
+	},
+);
+
+export const prepareTemplateTest = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(sendTestSchema, input))
+	.handler(async ({ data }) => buildTemplateTestMessage(data));
+
 export const sendTemplateTest = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(sendTestSchema, input))
 	.handler(async ({ data }) => {
-		if (process.env.NODE_ENV === "production") {
-			throw new Error("Test send is only available in local dev");
-		}
-		const subject = data.subject.startsWith("[TEST]")
-			? data.subject
-			: `[TEST] ${data.subject}`;
+		const message = await buildTemplateTestMessage(data);
 		await publishEmail({
-			Subject: subject,
-			Body: renderEmailPreviewHtml({
-				subject,
-				body: data.body,
-				media: data.emailMedia,
-				origin: process.env.PUBLIC_APP_ORIGIN?.trim() || "",
-				disclaimer: false,
-			}),
-			Recipients: [data.to],
-			CcRecipients: [],
+			Subject: message.Subject,
+			Body: message.Body,
+			Recipients: message.Recipients,
+			CcRecipients: message.CcRecipients,
 		});
 		return { ok: true };
 	});

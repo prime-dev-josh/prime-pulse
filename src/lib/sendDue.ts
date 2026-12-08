@@ -1,4 +1,8 @@
 import { formatDate, normalizeSendAt } from "#/lib/dates";
+import {
+	employeeOrganicSendAt,
+	isEmployeeOrganicSendDue,
+} from "#/lib/employee-send-time";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 import {
 	descendantsOf,
@@ -51,6 +55,8 @@ export type DueMessage = {
 	templateName: string;
 	toCount: number;
 	ccCount: number;
+	/** Employee day-of only: organic ET send clock for this recipient/day. */
+	organicSendAt?: string;
 	email: OutboundEmail;
 	skip: SendSkipKey;
 };
@@ -108,12 +114,13 @@ export function buildDueMessages({
 	};
 	for (const template of templates) {
 		if (!template.enabled) continue;
-		if (clock.time < normalizeSendAt(template.sendAt)) continue;
+		const sendAt = normalizeSendAt(template.sendAt);
+		if (clock.time < sendAt) continue;
 		collectTemplate(
 			template,
 			employees,
 			sent,
-			clock.today,
+			clock,
 			origin,
 			ceoEmails,
 			plan,
@@ -126,29 +133,38 @@ function collectTemplate(
 	template: EmailTemplate,
 	employees: EmployeeRow[],
 	sent: Set<string>,
-	today: string,
+	clock: { today: string; time: string },
 	origin: string,
 	ceoEmails: string[],
 	plan: DuePlan,
 ) {
+	const today = clock.today;
 	const milestoneType = milestoneTypeForTemplate(template);
 	if (template.kind === "employee_day_of") {
+		const sendAt = normalizeSendAt(template.sendAt);
 		for (const employee of employees) {
 			const milestoneDate = milestoneOn(employee, milestoneType, today);
 			if (!milestoneDate) continue;
-			pushMessage(
-				plan,
-				sent,
-				messageForEmployee(
-					template,
-					employee,
-					employees,
-					milestoneType,
-					milestoneDate,
-					origin,
-					ceoEmails,
-				),
+			const organicAt = employeeOrganicSendAt(
+				template.id,
+				employee.associateOID,
+				milestoneDate,
+				sendAt,
 			);
+			if (!isEmployeeOrganicSendDue(clock.time, sendAt, organicAt)) continue;
+			const result = messageForEmployee(
+				template,
+				employee,
+				employees,
+				milestoneType,
+				milestoneDate,
+				origin,
+				ceoEmails,
+			);
+			if (result !== "empty" && result !== "no-recipient") {
+				result.organicSendAt = organicAt;
+			}
+			pushMessage(plan, sent, result);
 		}
 		return;
 	}
@@ -376,8 +392,8 @@ function compose(
 	};
 }
 
-function ccFor(
-	template: EmailTemplate,
+export function resolveTemplateCc(
+	template: Pick<EmailTemplate, "kind" | "ccEmails">,
 	person: EmployeeRow | null,
 	employees: EmployeeRow[],
 	ceoEmails: string[],
@@ -402,6 +418,15 @@ function ccFor(
 		else resolved.push(item);
 	}
 	return uniqueEmails(resolved);
+}
+
+function ccFor(
+	template: EmailTemplate,
+	person: EmployeeRow | null,
+	employees: EmployeeRow[],
+	ceoEmails: string[],
+) {
+	return resolveTemplateCc(template, person, employees, ceoEmails);
 }
 
 function pushMessage(

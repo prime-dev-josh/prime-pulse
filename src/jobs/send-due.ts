@@ -7,9 +7,10 @@
  * Publish: queue each due note on Service Bus, then record SendSkip.
  *   npm run send-due -- --publish
  *
- * Run every 15 minutes where this process can reach Azure SQL and Service Bus.
- * A note is due when the template is enabled, today (America/New_York) is its
- * send day, the clock is at or after sendAt, and SendSkip has no row yet.
+ * Run every 15 minutes (or more often) where this process can reach Azure SQL
+ * and Service Bus. Employee day-of notes use a unique organic ET time between
+ * sendAt and sendAt+2h (never on :00, :15, :30, or :45). Other kinds send at
+ * sendAt. SendSkip must not already have a row for that recipient/day.
  * The App Service web app is not the scheduler.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -68,7 +69,9 @@ for (const message of plan.messages) {
 	try {
 		await publishEmail(message.email);
 		await recordSendSkip(message.skip);
-		console.log(`queued ${message.kind} ${label}`);
+		const when =
+			message.organicSendAt != null ? ` @ ${message.organicSendAt} ET` : "";
+		console.log(`queued ${message.kind} ${label}${when}`);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : "send failed";
 		failed.push(`${label}: ${reason}`);
