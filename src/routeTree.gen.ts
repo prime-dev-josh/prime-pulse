@@ -10,12 +10,20 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as EmpTreeRouteImport } from './routes/emp-tree'
 import { Route as TemplatesRouteImport } from './routes/templates'
+import { Route as TCTokenRouteImport } from './routes/t/c/$token'
+import { Route as TOTokenRouteImport } from './routes/t/o/$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnalyticsRoute = AnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmpTreeRoute = EmpTreeRouteImport.update({
@@ -28,35 +36,76 @@ const TemplatesRoute = TemplatesRouteImport.update({
   path: '/templates',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TCTokenRoute = TCTokenRouteImport.update({
+  id: '/t/c/$token',
+  path: '/t/c/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TOTokenRoute = TOTokenRouteImport.update({
+  id: '/t/o/$token',
+  path: '/t/o/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/analytics': typeof AnalyticsRoute
   '/emp-tree': typeof EmpTreeRoute
   '/templates': typeof TemplatesRoute
+  '/t/c/$token': typeof TCTokenRoute
+  '/t/o/$token': typeof TOTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/analytics': typeof AnalyticsRoute
   '/emp-tree': typeof EmpTreeRoute
   '/templates': typeof TemplatesRoute
+  '/t/c/$token': typeof TCTokenRoute
+  '/t/o/$token': typeof TOTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/analytics': typeof AnalyticsRoute
   '/emp-tree': typeof EmpTreeRoute
   '/templates': typeof TemplatesRoute
+  '/t/c/$token': typeof TCTokenRoute
+  '/t/o/$token': typeof TOTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/emp-tree' | '/templates'
+  fullPaths:
+    | '/'
+    | '/analytics'
+    | '/emp-tree'
+    | '/templates'
+    | '/t/c/$token'
+    | '/t/o/$token'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/emp-tree' | '/templates'
-  id: '__root__' | '/' | '/emp-tree' | '/templates'
+  to:
+    | '/'
+    | '/analytics'
+    | '/emp-tree'
+    | '/templates'
+    | '/t/c/$token'
+    | '/t/o/$token'
+  id:
+    | '__root__'
+    | '/'
+    | '/analytics'
+    | '/emp-tree'
+    | '/templates'
+    | '/t/c/$token'
+    | '/t/o/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AnalyticsRoute: typeof AnalyticsRoute
   EmpTreeRoute: typeof EmpTreeRoute
   TemplatesRoute: typeof TemplatesRoute
+  TCTokenRoute: typeof TCTokenRoute
+  TOTokenRoute: typeof TOTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +115,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/analytics': {
+      id: '/analytics'
+      path: '/analytics'
+      fullPath: '/analytics'
+      preLoaderRoute: typeof AnalyticsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/emp-tree': {
@@ -82,13 +138,30 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/t/c/$token': {
+      id: '/t/c/$token'
+      path: '/t/c/$token'
+      fullPath: '/t/c/$token'
+      preLoaderRoute: typeof TCTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/t/o/$token': {
+      id: '/t/o/$token'
+      path: '/t/o/$token'
+      fullPath: '/t/o/$token'
+      preLoaderRoute: typeof TOTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AnalyticsRoute: AnalyticsRoute,
   EmpTreeRoute: EmpTreeRoute,
   TemplatesRoute: TemplatesRoute,
+  TCTokenRoute: TCTokenRoute,
+  TOTokenRoute: TOTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

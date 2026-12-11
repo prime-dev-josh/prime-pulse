@@ -5,7 +5,32 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+function rewriteTrackingGif(): Plugin {
+	const rewrite = (
+		req: { url?: string },
+		_res: unknown,
+		next: () => void,
+	) => {
+		const url = req.url ?? "";
+		const path = url.split("?")[0] ?? "";
+		if (path.startsWith("/t/o/") && path.endsWith(".gif")) {
+			const query = url.includes("?") ? url.slice(url.indexOf("?")) : "";
+			req.url = `${path.slice(0, -4)}${query}`;
+		}
+		next();
+	};
+	return {
+		name: "tracking-open-gif",
+		configureServer(server) {
+			server.middlewares.use(rewrite);
+		},
+		configurePreviewServer(server) {
+			server.middlewares.use(rewrite);
+		},
+	};
+}
 
 const config = defineConfig({
 	resolve: {
@@ -31,6 +56,7 @@ const config = defineConfig({
 		],
 	},
 	plugins: [
+		rewriteTrackingGif(),
 		devtools(),
 		nitro({
 			rollupConfig: {

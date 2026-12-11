@@ -101,6 +101,7 @@ type TestDraft = {
   kind: TemplateKind;
   ccEmails: string[];
   personOid: string;
+  templateId?: number;
   subject: string;
   body: string;
   emailMedia: BodyMedia[];
@@ -112,6 +113,7 @@ function testPayload(draft: TestDraft) {
     kind: draft.kind,
     ccEmails: draft.ccEmails,
     personOid: draft.personOid.trim() || undefined,
+    templateId: draft.templateId,
     subject: draft.subject,
     body: draft.body,
     emailMedia: draft.emailMedia,
@@ -138,7 +140,7 @@ function PreviewToSelect({
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="max-w-full min-w-0 flex-1 rounded-md border border-[var(--line)] bg-card px-2 py-1 text-xs text-[var(--brand-ink)]"
+      className="max-w-full min-w-0 flex-1 rounded-md border border-border bg-card px-2 py-1 text-xs text-card-foreground"
     >
       {people.map((person) => (
         <option key={person.associateOID} value={person.associateOID}>
@@ -340,7 +342,7 @@ function TemplateCard({
     >
       <div ref={copy} className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-xl font-semibold text-[var(--sea-ink)]">
+          <h3 className="text-xl font-semibold text-card-foreground">
             {template.name}
           </h3>
           {(template.kind === "employee_day_of" ||
@@ -357,14 +359,14 @@ function TemplateCard({
           ) : null}
         </div>
         <p className="mt-1 text-sm">{template.emailSubject}</p>
-        <p className="mt-2 min-h-[3.75rem] text-sm leading-5 text-[var(--brand-indigo-light)]">
+        <p className="mt-2 min-h-[3.75rem] text-sm leading-5 text-muted-foreground">
           {ruleSummary(template)}
         </p>
-        <p className="mt-1 text-sm font-medium text-[var(--brand-ink)]">
+        <p className="mt-1 text-sm font-medium text-card-foreground">
           {nextSendLine(template)}
         </p>
         <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-          <p className="text-xs text-[var(--sea-ink-soft)]">
+          <p className="text-xs text-muted-foreground">
             Updated {formatTimestamp(template.updatedAt)}
           </p>
           <Button size="sm" variant="outline" onClick={() => onEdit(template)}>
@@ -403,7 +405,7 @@ function TemplateCard({
             className={cn(
               "flex min-h-0 flex-1 w-full items-center justify-center rounded-xl border transition-colors [&_svg]:size-8",
               template.enabled
-                ? "border-[var(--line)] bg-card text-[var(--secondary-foreground)] hover:border-[var(--brand-red)]"
+                ? "border-border bg-card text-secondary-foreground hover:border-[var(--brand-red)]"
                 : "border-[var(--brand-red)] bg-[var(--brand-red)] text-white",
             )}
           >
@@ -425,7 +427,7 @@ function TemplateCard({
               "flex min-h-0 flex-1 w-full items-center justify-center rounded-xl border transition-colors [&_svg]:size-8",
               template.enabled
                 ? "border-[var(--brand-jade)] bg-[var(--brand-jade)] text-white"
-                : "border-[var(--line)] bg-card text-[var(--secondary-foreground)] hover:border-[var(--brand-jade)]",
+                : "border-border bg-card text-secondary-foreground hover:border-[var(--brand-jade)]",
             )}
           >
             <Play className="fill-current" />
@@ -698,6 +700,7 @@ export function TemplatesScreen() {
       kind: form.kind,
       ccEmails: isCeoKind(form.kind) || isLocationKind(form.kind) ? [] : emails,
       personOid,
+      templateId: form.id,
       subject: preview.subject.startsWith("[TEST]")
         ? preview.subject
         : `[TEST] ${preview.subject}`,
@@ -816,7 +819,7 @@ export function TemplatesScreen() {
       "rounded-full border px-2 py-0.5 text-xs font-medium transition-colors",
       active
         ? "border-[var(--prime-cta-bg)] bg-[var(--prime-cta-bg)] text-[var(--prime-cta-fg)]"
-        : "border-[var(--line)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:border-[var(--prime-cta-bg)]",
+        : "border-border bg-secondary text-secondary-foreground hover:border-[var(--prime-cta-bg)]",
     );
   }
 
@@ -927,48 +930,44 @@ export function TemplatesScreen() {
         <nav className="shrink-0" aria-label="Template kinds">
           <div
             role="tablist"
-            className="flex rounded-xl border border-[var(--line)] bg-card p-1 shadow-sm"
+            className="flex rounded-xl border border-border bg-card p-1 shadow-sm"
           >
             {KINDS.map((kind) => {
               const copy = TEMPLATE_KIND_COPY[kind];
               const selected = form.kind === kind;
               return (
-                <button
+                <Button
                   key={kind}
                   type="button"
                   role="tab"
                   aria-selected={selected}
                   title={copy.label}
+                  variant={selected ? "default" : "ghost"}
                   onClick={() => showList(kind)}
-                  className={cn(
-                    "min-w-0 flex-1 rounded-lg px-2 py-2 text-center text-sm font-semibold transition-colors",
-                    selected
-                      ? "bg-[var(--brand-orange)] text-white shadow-sm"
-                      : "text-[var(--brand-ink)] hover:bg-[var(--brand-tint-25)]",
-                  )}
+                  className="min-w-0 flex-1 rounded-lg px-2 py-2 text-sm font-semibold shadow-none"
                 >
                   <span className="block truncate">{copy.tab}</span>
-                </button>
+                </Button>
               );
             })}
           </div>
         </nav>
 
         {panel === "list" ? (
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-card shadow-sm">
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-4">
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-4">
               <div>
-                <h2 className="text-lg font-semibold text-[var(--brand-ink)]">
+                <h2 className="text-lg font-semibold text-card-foreground">
                   {TEMPLATE_KIND_COPY[form.kind].label}
                 </h2>
-                <p className="mt-0.5 text-sm text-[var(--sea-ink-soft)]">
+                <p className="mt-0.5 text-sm text-muted-foreground">
                   {TEMPLATE_KIND_COPY[form.kind].blurb}
                 </p>
               </div>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
               {templates.isPending ? (
-                <p className="text-sm text-[var(--sea-ink-soft)]">
+                <p className="text-sm text-muted-foreground">
                   Loading templates…
                 </p>
               ) : null}
@@ -986,7 +985,7 @@ export function TemplatesScreen() {
               ) : null}
               {templates.data ? (
                 visibleTemplates.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--brand-tint-25)] p-6 text-sm text-[var(--sea-ink-soft)]">
+                  <div className="rounded-xl border border-dashed border-border bg-muted p-6 text-sm text-muted-foreground">
                     <p>
                       Could not load the{" "}
                       {TEMPLATE_KIND_COPY[form.kind].label.toLowerCase()} notes.
@@ -1012,7 +1011,7 @@ export function TemplatesScreen() {
           </section>
         ) : (
           <form
-            className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-card shadow-sm"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
             onSubmit={(event) => {
               event.preventDefault();
               if (canSave && !save.isPending) save.mutate();
@@ -1032,7 +1031,7 @@ export function TemplatesScreen() {
                     }
                     className="h-auto border-0 bg-transparent px-0 text-2xl font-semibold shadow-none focus-visible:ring-0"
                   />
-                  <p className="text-sm text-[var(--sea-ink-soft)]">
+                  <p className="text-sm text-muted-foreground">
                     {templateBlurb(form.kind, form.milestoneTypes)}
                   </p>
                 </div>
@@ -1165,7 +1164,7 @@ export function TemplatesScreen() {
                     </button>,
                   )}
                   {imagePanel ? (
-                    <div className="flex flex-col gap-2 rounded-md border border-[var(--line)] bg-[var(--brand-tint-25)] p-2 sm:flex-row sm:items-center">
+                    <div className="flex flex-col gap-2 rounded-md border border-border bg-muted p-2 sm:flex-row sm:items-center">
                       <Input
                         type="url"
                         value={imageUrl}
@@ -1218,7 +1217,7 @@ export function TemplatesScreen() {
                     }
                     onFiles={(files) => void insertImageFiles(files)}
                   />
-                  <p className="text-xs text-[var(--sea-ink-soft)]">
+                  <p className="text-xs text-muted-foreground">
                     GIFs play in the body. Drag the orange corner to resize.
                   </p>
                 </div>
@@ -1261,7 +1260,7 @@ export function TemplatesScreen() {
                 }
               />
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[var(--line)] bg-card px-5 py-4">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border bg-card px-5 py-4">
               <div className="flex flex-wrap justify-end gap-2">
                 {import.meta.env.DEV ? (
                   <Button
@@ -1313,12 +1312,12 @@ export function TemplatesScreen() {
             </DialogHeader>
             <dl className="space-y-3 text-sm">
               <div className="space-y-1">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   To
                 </dt>
                 <dd>
                   {isEmailAddress((currentUser.data?.email ?? "").trim()) ? (
-                    <span className="text-[var(--brand-ink)]">
+                    <span className="text-card-foreground">
                       {testMessage.data?.Recipients.join(", ") ??
                         testDraft.to.trim()}
                     </span>
@@ -1341,7 +1340,7 @@ export function TemplatesScreen() {
               {testDraft.kind === "employee_day_of" &&
               (employeeOptions.data?.length ?? 0) > 0 ? (
                 <div className="space-y-1">
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Hierarchy
                   </dt>
                   <dd>
@@ -1359,17 +1358,17 @@ export function TemplatesScreen() {
                 </div>
               ) : null}
               <div className="space-y-1">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   CC
                 </dt>
-                <dd className="text-[var(--brand-ink)]">
+                <dd className="text-card-foreground">
                   {testMessage.data
                     ? testMessage.data.CcRecipients.length
                       ? testMessage.data.CcRecipients.join(", ")
                       : "None"
                     : "None"}
                   {testMessage.data?.resolvedFor ? (
-                    <p className="mt-1 text-xs text-[var(--sea-ink-soft)]">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       Resolved from{" "}
                       {personOptionLabel(testMessage.data.resolvedFor)}.
                     </p>
@@ -1377,15 +1376,15 @@ export function TemplatesScreen() {
                 </dd>
               </div>
               <div className="space-y-1">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Subject
                 </dt>
-                <dd className="text-[var(--brand-ink)]">
+                <dd className="text-card-foreground">
                   {testMessage.data?.Subject ?? testDraft.subject}
                 </dd>
               </div>
               <div className="space-y-1">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--sea-ink-soft)]">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Body
                 </dt>
                 <dd>
@@ -1394,7 +1393,7 @@ export function TemplatesScreen() {
                       title="Service Bus email body"
                       sandbox="allow-same-origin"
                       srcDoc={testMessage.data.Body}
-                      className="h-72 w-full border border-[var(--line)] bg-[#eef0f6]"
+                      className="h-72 w-full border border-border bg-[#eef0f6]"
                     />
                   ) : testMessage.isError ? (
                     <p className="text-sm text-destructive">
@@ -1404,11 +1403,11 @@ export function TemplatesScreen() {
                       )}
                     </p>
                   ) : isEmailAddress(testDraft.to.trim()) ? (
-                    <p className="text-sm text-[var(--sea-ink-soft)]">
+                    <p className="text-sm text-muted-foreground">
                       Preparing the body…
                     </p>
                   ) : (
-                    <p className="text-sm text-[var(--sea-ink-soft)]">
+                    <p className="text-sm text-muted-foreground">
                       Enter an email to build the body.
                     </p>
                   )}

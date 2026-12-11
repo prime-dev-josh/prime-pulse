@@ -36,7 +36,7 @@ export function EmailBodyPreview({
 							maxWidth: "100%",
 							height: "auto",
 						}}
-						className="my-3 rounded-md border border-[var(--line)] bg-white"
+						className="my-3 rounded-md border border-border bg-white"
 					/>
 				),
 			)}

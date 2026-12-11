@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { AppShell } from "#/components/app-shell";
+import { Card } from "#/components/ui/card";
 import { Input } from "#/components/ui/input";
 import type { HierarchyPerson } from "#/lib/hierarchy";
 import { cn } from "#/lib/utils";
@@ -59,7 +60,7 @@ function PersonBranch({
 	return (
 		<details
 			open={open}
-			className={cn(depth > 0 && "ml-4 border-l border-[var(--line)] pl-3")}
+			className={cn(depth > 0 && "ml-4 border-l border-border pl-3")}
 		>
 			<summary
 				onClick={(event) => {
@@ -68,11 +69,11 @@ function PersonBranch({
 				}}
 				className={cn(
 					"cursor-pointer list-none rounded-lg px-2 py-2 marker:content-none [&::-webkit-details-marker]:hidden",
-					hasChildren && "hover:bg-[var(--secondary)]",
+					hasChildren && "hover:bg-secondary",
 				)}
 			>
 				<div className="flex flex-wrap items-center gap-2">
-					<p className="text-sm font-semibold text-[var(--brand-ink)]">
+					<p className="text-sm font-semibold text-card-foreground">
 						{person.displayName}
 					</p>
 					{person.isCeo ? <RoleBadge tone="ceo">CEO</RoleBadge> : null}
@@ -80,12 +81,12 @@ function PersonBranch({
 						<RoleBadge tone="leader">BL Leader</RoleBadge>
 					) : null}
 					{hasChildren ? (
-						<span className="text-xs text-[var(--sea-ink-soft)]">
+						<span className="text-xs text-muted-foreground">
 							{person.children.length} direct
 						</span>
 					) : null}
 				</div>
-				<p className="mt-0.5 text-xs leading-5 text-[var(--sea-ink-soft)]">
+				<p className="mt-0.5 text-xs leading-5 text-muted-foreground">
 					{person.isCeo
 						? "CEO only. People may report here, and this person is still not a manager or supervisor."
 						: person.isBlLeader
@@ -138,7 +139,7 @@ export function EmpTreeScreen() {
 			title="One level up is the manager. Two levels up is the supervisor. Kurt is only the CEO. A BL Leader is someone who reports directly to him."
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-				<div className="shrink-0 space-y-3 rounded-xl border border-[var(--line)] bg-card p-4 text-sm text-[var(--sea-ink)] shadow-sm">
+				<Card className="shrink-0 space-y-3 p-4 text-sm shadow-sm">
 					<p>
 						Employee A reports to Employee B, so B is A’s manager. B reports to
 						Employee C, so C is B’s manager and A’s supervisor. If that person
@@ -157,10 +158,10 @@ export function EmpTreeScreen() {
 						aria-label="Find a name or email"
 						className="bg-card"
 					/>
-				</div>
-				<div className="min-h-0 flex-1 overflow-auto rounded-xl border border-[var(--line)] bg-card p-3 shadow-sm">
+				</Card>
+				<Card className="min-h-0 flex-1 overflow-auto p-3 shadow-sm">
 					{hierarchy.isPending ? (
-						<p className="p-2 text-sm text-[var(--sea-ink-soft)]">
+						<p className="p-2 text-sm text-muted-foreground">
 							Loading employees…
 						</p>
 					) : hierarchy.isError ? (
@@ -179,21 +180,21 @@ export function EmpTreeScreen() {
 									forceOpen={needle.length > 0}
 								/>
 							) : hierarchy.data?.ceo ? (
-								<p className="p-2 text-sm text-[var(--sea-ink-soft)]">
+								<p className="p-2 text-sm text-muted-foreground">
 									No one in Kurt’s tree matches that search.
 								</p>
 							) : (
-								<p className="p-2 text-sm text-[var(--sea-ink-soft)]">
+								<p className="p-2 text-sm text-muted-foreground">
 									No active employee uses {hierarchy.data?.ceoEmail}. BL Leader
 									and the CEO exception need that match.
 								</p>
 							)}
 							{view.unattached.length ? (
-								<section className="border-t border-[var(--line)] pt-3">
-									<h2 className="px-2 text-sm font-semibold text-[var(--brand-ink)]">
+								<section className="border-t border-border pt-3">
+									<h2 className="px-2 text-sm font-semibold text-card-foreground">
 										Not under the CEO
 									</h2>
-									<p className="px-2 pb-2 text-xs text-[var(--sea-ink-soft)]">
+									<p className="px-2 pb-2 text-xs text-muted-foreground">
 										These active employees do not connect to Kurt through
 										reports-to.
 									</p>
@@ -209,7 +210,7 @@ export function EmpTreeScreen() {
 							) : null}
 						</div>
 					) : null}
-				</div>
+				</Card>
 			</div>
 		</AppShell>
 	);

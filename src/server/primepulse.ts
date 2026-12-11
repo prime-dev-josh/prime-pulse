@@ -79,6 +79,10 @@ const OID = `CONVERT(nvarchar(128), e.[associateOID])`;
 let ready: Promise<void> | null = null;
 let columnNames: Map<string, string> | null = null;
 
+export async function ensurePrimepulseSchema() {
+	await ensurePrimepulse(await sqlPool());
+}
+
 async function ensurePrimepulse(pool: {
 	request: () => { query: (statement: string) => Promise<unknown> };
 }) {
@@ -208,6 +212,35 @@ CREATE TABLE [primepulse].[SendSkip] (
 	CONSTRAINT PK_primepulse_SendSkip PRIMARY KEY (templateId, associateOID, milestoneType, milestoneDate),
 	CONSTRAINT CK_primepulse_SendSkip_type CHECK (milestoneType IN (N'birthday', N'anniversary'))
 );`,
+		`IF OBJECT_ID(N'primepulse.EmailSend', N'U') IS NULL
+CREATE TABLE [primepulse].[EmailSend] (
+	id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_primepulse_EmailSend PRIMARY KEY,
+	token nvarchar(64) NOT NULL,
+	templateId int NULL,
+	associateOID nvarchar(128) NULL,
+	recipientEmail nvarchar(320) NOT NULL,
+	recipientName nvarchar(200) NULL,
+	subject nvarchar(420) NOT NULL,
+	queuedAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailSend_queued DEFAULT SYSUTCDATETIME(),
+	CONSTRAINT UQ_primepulse_EmailSend_token UNIQUE (token)
+);`,
+		`IF OBJECT_ID(N'primepulse.EmailEvent', N'U') IS NULL
+CREATE TABLE [primepulse].[EmailEvent] (
+	id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_primepulse_EmailEvent PRIMARY KEY,
+	sendId int NOT NULL,
+	kind nvarchar(8) NOT NULL,
+	url nvarchar(2000) NULL,
+	at datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailEvent_at DEFAULT SYSUTCDATETIME(),
+	CONSTRAINT FK_primepulse_EmailEvent_send FOREIGN KEY (sendId) REFERENCES [primepulse].[EmailSend](id),
+	CONSTRAINT CK_primepulse_EmailEvent_kind CHECK (kind IN (N'open', N'click'))
+);`,
+		`IF NOT EXISTS (
+	SELECT 1 FROM sys.indexes
+	WHERE name = N'IX_primepulse_EmailEvent_send'
+		AND object_id = OBJECT_ID(N'primepulse.EmailEvent')
+)
+CREATE INDEX IX_primepulse_EmailEvent_send
+	ON [primepulse].[EmailEvent](sendId, kind, at);`,
 	];
 	try {
 		for (const batch of batches) {

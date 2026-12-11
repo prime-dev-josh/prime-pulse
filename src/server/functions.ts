@@ -4,6 +4,7 @@ import { buildEmployeeHierarchy } from "#/lib/hierarchy";
 import { DEFAULT_CEO_EMAIL, resolveCeoEmails } from "#/lib/notify";
 import { resolveTemplateCc } from "#/lib/sendDue";
 import { currentUserEmail } from "#/server/currentUser";
+import { listEmailAnalytics, publishTrackedEmails } from "#/server/emailTracking";
 import {
 	listBllPreview,
 	listCeoYearMarks,
@@ -17,13 +18,13 @@ import {
 import {
 	bllPreviewSchema,
 	ceoYearMarksSchema,
+	emailAnalyticsSchema,
 	locationPreviewSchema,
 	managerPreviewSchema,
 	saveTemplateSchema,
 	sendTestSchema,
 	setTemplateEnabledSchema,
 } from "#/server/schemas";
-import { publishEmail } from "#/server/serviceBus";
 
 function parseInput<T>(
 	schema: {
@@ -110,7 +111,11 @@ async function buildTemplateTestMessage(data: {
 		Recipients: [to],
 		CcRecipients: cc,
 		resolvedFor: person
-			? { displayName: person.displayName, email: person.email }
+			? {
+					displayName: person.displayName,
+					email: person.email,
+					associateOID: person.associateOID,
+				}
 			: null,
 	};
 }
@@ -141,11 +146,22 @@ export const sendTemplateTest = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(sendTestSchema, input))
 	.handler(async ({ data }) => {
 		const message = await buildTemplateTestMessage(data);
-		await publishEmail({
-			Subject: message.Subject,
-			Body: message.Body,
-			Recipients: message.Recipients,
-			CcRecipients: message.CcRecipients,
+		await publishTrackedEmails({
+			subject: message.Subject,
+			html: message.Body,
+			recipients: message.Recipients,
+			cc: message.CcRecipients,
+			templateId: data.templateId ?? null,
+			associateOID: message.resolvedFor?.associateOID ?? null,
+			people: message.resolvedFor
+				? [
+						{
+							associateOID: message.resolvedFor.associateOID,
+							displayName: message.resolvedFor.displayName,
+							email: message.resolvedFor.email,
+						},
+					]
+				: [],
 		});
 		return { ok: true };
 	});
@@ -210,3 +226,7 @@ export const getLocationPreview = createServerFn({ method: "POST" })
 	.handler(async ({ data }) =>
 		listLocationPreview(data.milestoneType, data.daysBeforeMonthStart),
 	);
+
+export const getEmailAnalytics = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(emailAnalyticsSchema, input))
+	.handler(async ({ data }) => listEmailAnalytics(data.from, data.to));

@@ -33,17 +33,17 @@ export function EmailPreviewFrame({
 	);
 
 	return (
-		<aside className="flex min-h-0 flex-col overflow-hidden border-t border-[var(--line)] bg-[var(--brand-tint-25)] lg:border-t-0 lg:border-l">
-			<div className="shrink-0 space-y-1.5 border-b border-[var(--line)] px-5 py-3">
-				<p className="flex items-start gap-2 text-sm font-semibold text-[var(--brand-ink)]">
+		<aside className="flex min-h-0 flex-col overflow-hidden border-t border-border bg-muted lg:border-t-0 lg:border-l">
+			<div className="shrink-0 space-y-1.5 border-b border-border px-5 py-3">
+				<p className="flex items-start gap-2 text-sm font-semibold text-card-foreground">
 					<Mail
-						className="mt-0.5 size-4 shrink-0 text-[var(--sea-ink-soft)]"
+						className="mt-0.5 size-4 shrink-0 text-muted-foreground"
 						aria-hidden
 					/>
 					<span>Preview (sample): {subject.trim() || "Subject"}</span>
 				</p>
-				<p className="text-xs text-[var(--sea-ink-soft)]">{hint}</p>
-				<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--sea-ink-soft)]">
+				<p className="text-xs text-muted-foreground">{hint}</p>
+				<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
 					<span className="font-semibold uppercase tracking-wide">To</span>
 					{toControl ?? to}
 					{cc.length ? (

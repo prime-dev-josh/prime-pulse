@@ -1,5 +1,12 @@
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { ThemePicker } from "#/components/theme-picker";
+import { cn } from "#/lib/utils";
+
+const NAV = [
+	{ to: "/templates", label: "Templates" },
+	{ to: "/analytics", label: "Engagement" },
+] as const;
 
 export function AppShell({
 	heading,
@@ -13,7 +20,7 @@ export function AppShell({
 	return (
 		<div className="flex h-dvh flex-col overflow-hidden bg-[var(--prime-page-bg)] text-[var(--foreground)]">
 			<header className="relative z-20 shrink-0 bg-[var(--prime-header-bg)] text-[var(--prime-header-fg)] shadow-[inset_0_-3px_0_#f15d2a]">
-				<div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+				<div className="flex w-full flex-wrap items-center gap-3 px-4 py-2.5 sm:px-6">
 					<div className="flex min-w-0 items-center gap-3.5">
 						<img
 							src="/prime-ae-logo-white.png"
@@ -26,7 +33,28 @@ export function AppShell({
 						/>
 						<p className="text-sm font-bold tracking-wide">Prime Pulse</p>
 					</div>
-					<ThemePicker />
+					<nav
+						className="flex items-center gap-1"
+						aria-label="Prime Pulse"
+					>
+						{NAV.map((item) => (
+							<Link
+								key={item.to}
+								to={item.to}
+								className={cn(
+									"rounded-md px-3 py-1.5 text-sm font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white",
+								)}
+								activeProps={{
+									className: "bg-white/15 text-white",
+								}}
+							>
+								{item.label}
+							</Link>
+						))}
+					</nav>
+					<div className="ml-auto">
+						<ThemePicker />
+					</div>
 				</div>
 			</header>
 			<div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden px-4 py-6 sm:px-6">

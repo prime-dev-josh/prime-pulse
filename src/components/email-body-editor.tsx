@@ -228,7 +228,7 @@ function createImageNode({
 	img.style.width = `${width}px`;
 	img.style.maxWidth = "100%";
 	img.style.height = "auto";
-	img.className = "block rounded-md border border-[var(--line)] bg-white";
+	img.className = "block rounded-md border border-border bg-white";
 
 	const handle = document.createElement("button");
 	handle.type = "button";
@@ -239,7 +239,7 @@ function createImageNode({
 
 	const readout = document.createElement("span");
 	readout.className =
-		"pointer-events-none absolute -bottom-5 right-0 hidden rounded bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--secondary-foreground)]";
+		"pointer-events-none absolute -bottom-5 right-0 hidden rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground";
 	readout.textContent = `${width} px`;
 
 	handle.addEventListener("pointerdown", (event) => {

@@ -15,13 +15,13 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { buildDueMessages } from "#/lib/sendDue";
+import { publishTrackedEmails } from "#/server/emailTracking";
 import {
 	listEmployees,
 	listSentKeys,
 	listTemplates,
 	recordSendSkip,
 } from "#/server/primepulse";
-import { publishEmail } from "#/server/serviceBus";
 
 loadEnvFile();
 
@@ -67,7 +67,15 @@ const failed: string[] = [];
 for (const message of plan.messages) {
 	const label = `${message.templateName} ${message.skip.associateOID} ${message.skip.milestoneDate}`;
 	try {
-		await publishEmail(message.email);
+		await publishTrackedEmails({
+			subject: message.email.Subject,
+			html: message.email.Body,
+			recipients: message.email.Recipients,
+			cc: message.email.CcRecipients,
+			templateId: message.skip.templateId,
+			associateOID: message.skip.associateOID,
+			people: employees,
+		});
 		await recordSendSkip(message.skip);
 		const when =
 			message.organicSendAt != null ? ` @ ${message.organicSendAt} ET` : "";

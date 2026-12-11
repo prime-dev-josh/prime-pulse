@@ -76,6 +76,7 @@ export const sendTestSchema = z.object({
 		.max(50)
 		.default([]),
 	personOid: z.string().trim().max(128).optional(),
+	templateId: z.number().int().positive().optional(),
 	subject: z.string().trim().min(1).max(420),
 	body: z.string().trim().min(1).max(20000),
 	emailMedia: z
@@ -115,6 +116,11 @@ export const bllPreviewSchema = z.object({
 	leaderOid: z.string().trim().max(128).optional(),
 	milestoneType: z.enum(["birthday", "anniversary"]),
 	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+});
+
+export const emailAnalyticsSchema = z.object({
+	from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a start date"),
+	to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter an end date"),
 });
 
 export const managerPreviewSchema = z.object({

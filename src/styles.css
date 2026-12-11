@@ -43,7 +43,7 @@
 	--accent-foreground: var(--brand-orange-dark);
 	--destructive: #b42318;
 	--destructive-foreground: #ffffff;
-	--border: var(--brand-tint);
+	--border: var(--line);
 	--input: var(--brand-tint);
 	--ring: var(--brand-orange);
 	--chart-1: var(--brand-orange);
@@ -87,12 +87,12 @@
 	--secondary: #322c64;
 	--secondary-foreground: #ffffff;
 	--muted: #322c64;
-	--muted-foreground: var(--brand-tint);
+	--muted-foreground: #a8b2dc;
 	--accent: #3a2a52;
 	--accent-foreground: #ffd2c2;
 	--destructive: #f97066;
 	--destructive-foreground: #1b1540;
-	--border: rgba(206, 206, 220, 0.22);
+	--border: var(--line);
 	--input: rgba(206, 206, 220, 0.22);
 	--ring: var(--brand-orange);
 	--sidebar: #1b1540;
