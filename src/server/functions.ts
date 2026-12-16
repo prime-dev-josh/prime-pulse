@@ -4,7 +4,10 @@ import { buildEmployeeHierarchy } from "#/lib/hierarchy";
 import { DEFAULT_CEO_EMAIL, resolveCeoEmails } from "#/lib/notify";
 import { resolveTemplateCc } from "#/lib/sendDue";
 import { currentUserEmail } from "#/server/currentUser";
-import { listEmailAnalytics, publishTrackedEmails } from "#/server/emailTracking";
+import {
+	listEmailAnalytics,
+	publishTrackedEmails,
+} from "#/server/emailTracking";
 import {
 	listBllPreview,
 	listCeoYearMarks,
@@ -12,6 +15,9 @@ import {
 	listLocationPreview,
 	listManagerPreview,
 	listTemplates,
+	listUpcoming,
+	recordSendSkip,
+	removeSendSkip,
 	saveTemplate,
 	setTemplateEnabled,
 } from "#/server/primepulse";
@@ -22,6 +28,7 @@ import {
 	locationPreviewSchema,
 	managerPreviewSchema,
 	saveTemplateSchema,
+	sendSkipSchema,
 	sendTestSchema,
 	setTemplateEnabledSchema,
 } from "#/server/schemas";
@@ -230,3 +237,21 @@ export const getLocationPreview = createServerFn({ method: "POST" })
 export const getEmailAnalytics = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(emailAnalyticsSchema, input))
 	.handler(async ({ data }) => listEmailAnalytics(data.from, data.to));
+
+export const getUpcoming = createServerFn({ method: "GET" }).handler(async () =>
+	listUpcoming(),
+);
+
+export const skipPerson = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(sendSkipSchema, input))
+	.handler(async ({ data }) => {
+		await recordSendSkip(data);
+		return { ok: true };
+	});
+
+export const undoSkip = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(sendSkipSchema, input))
+	.handler(async ({ data }) => {
+		await removeSendSkip(data);
+		return { ok: true };
+	});

@@ -1,8 +1,4 @@
 import { formatDate, normalizeSendAt } from "#/lib/dates";
-import {
-	employeeOrganicSendAt,
-	isEmployeeOrganicSendDue,
-} from "#/lib/employee-send-time";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 import {
 	descendantsOf,
@@ -55,8 +51,6 @@ export type DueMessage = {
 	templateName: string;
 	toCount: number;
 	ccCount: number;
-	/** Employee day-of only: organic ET send clock for this recipient/day. */
-	organicSendAt?: string;
 	email: OutboundEmail;
 	skip: SendSkipKey;
 };
@@ -116,15 +110,7 @@ export function buildDueMessages({
 		if (!template.enabled) continue;
 		const sendAt = normalizeSendAt(template.sendAt);
 		if (clock.time < sendAt) continue;
-		collectTemplate(
-			template,
-			employees,
-			sent,
-			clock,
-			origin,
-			ceoEmails,
-			plan,
-		);
+		collectTemplate(template, employees, sent, clock, origin, ceoEmails, plan);
 	}
 	return plan;
 }
@@ -141,30 +127,22 @@ function collectTemplate(
 	const today = clock.today;
 	const milestoneType = milestoneTypeForTemplate(template);
 	if (template.kind === "employee_day_of") {
-		const sendAt = normalizeSendAt(template.sendAt);
 		for (const employee of employees) {
 			const milestoneDate = milestoneOn(employee, milestoneType, today);
 			if (!milestoneDate) continue;
-			const organicAt = employeeOrganicSendAt(
-				template.id,
-				employee.associateOID,
-				milestoneDate,
-				sendAt,
+			pushMessage(
+				plan,
+				sent,
+				messageForEmployee(
+					template,
+					employee,
+					employees,
+					milestoneType,
+					milestoneDate,
+					origin,
+					ceoEmails,
+				),
 			);
-			if (!isEmployeeOrganicSendDue(clock.time, sendAt, organicAt)) continue;
-			const result = messageForEmployee(
-				template,
-				employee,
-				employees,
-				milestoneType,
-				milestoneDate,
-				origin,
-				ceoEmails,
-			);
-			if (result !== "empty" && result !== "no-recipient") {
-				result.organicSendAt = organicAt;
-			}
-			pushMessage(plan, sent, result);
 		}
 		return;
 	}
@@ -304,6 +282,7 @@ function messageForEmployee(
 			: employee.anniversaryDate,
 		milestoneDate,
 	);
+	if (milestoneType === "anniversary" && years == null) return "empty";
 	const values = {
 		employeeName: employee.displayName,
 		firstName: firstName(employee.displayName),

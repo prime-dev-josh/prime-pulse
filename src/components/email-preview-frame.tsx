@@ -2,6 +2,7 @@ import { Mail } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { BodyMedia } from "#/lib/email-body";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
+import { cn } from "#/lib/utils";
 
 export function EmailPreviewFrame({
 	subject,
@@ -11,6 +12,7 @@ export function EmailPreviewFrame({
 	toControl,
 	cc = [],
 	hint,
+	className,
 }: {
 	subject: string;
 	body: string;
@@ -19,6 +21,7 @@ export function EmailPreviewFrame({
 	toControl?: ReactNode;
 	cc?: string[];
 	hint: string;
+	className?: string;
 }) {
 	const origin = typeof window !== "undefined" ? window.location.origin : "";
 	const html = useMemo(
@@ -33,7 +36,12 @@ export function EmailPreviewFrame({
 	);
 
 	return (
-		<aside className="flex min-h-0 flex-col overflow-hidden border-t border-border bg-muted lg:border-t-0 lg:border-l">
+		<aside
+			className={cn(
+				"flex min-h-0 flex-col overflow-hidden border-t border-border bg-muted lg:border-t-0 lg:border-l",
+				className,
+			)}
+		>
 			<div className="shrink-0 space-y-1.5 border-b border-border px-5 py-3">
 				<p className="flex items-start gap-2 text-sm font-semibold text-card-foreground">
 					<Mail

@@ -233,7 +233,7 @@ function OpensChart({ report }: { report: EngagementReport }) {
 			) : null}
 			<Text style={styles.caption}>
 				{report.totalOpens === 0
-					? "No opens for messages queued in this range."
+					? "No opens for messages sent in this range."
 					: `Peak ${chart.max} open${chart.max === 1 ? "" : "s"} in a day.`}
 			</Text>
 		</View>
@@ -292,7 +292,7 @@ export function EngagementPdf({ report }: { report: EngagementReport }) {
 					<Banner report={report} kicker="Prime Pulse · Recipients" />
 					<TableHeader />
 					{rows.length === 0 ? (
-						<Text style={styles.empty}>No messages queued in this range.</Text>
+						<Text style={styles.empty}>No messages sent in this range.</Text>
 					) : (
 						rows.map((send) => (
 							<View key={send.id} style={styles.tableRow}>

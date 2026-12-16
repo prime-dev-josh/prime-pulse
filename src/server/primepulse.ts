@@ -18,6 +18,7 @@ import {
 	managerMonthMarks,
 	monthLabel,
 	nextCeoMonth,
+	todayIso,
 } from "#/lib/schedule";
 import type {
 	AnniversarySource,
@@ -25,6 +26,7 @@ import type {
 	EmployeeRow,
 	MilestoneType,
 	TemplateKind,
+	UpcomingBoard,
 } from "#/lib/types";
 import {
 	DEFAULT_ANNIVERSARY_YEARS,
@@ -32,6 +34,11 @@ import {
 	FIXED_TEMPLATES,
 	milestoneTypeForTemplate,
 } from "#/lib/types";
+import {
+	applySendSkips,
+	type SendSkipRef,
+	upcomingSends,
+} from "#/lib/upcoming";
 import { sql, sqlPool } from "#/server/azureSql";
 import { officeByCode } from "#/server/officeMeta";
 import type { SaveTemplateInput } from "#/server/schemas";
@@ -1085,6 +1092,43 @@ export async function setTemplateEnabled(input: {
 	}
 }
 
+export async function listUpcoming(): Promise<UpcomingBoard> {
+	const [templates, employees, skips] = await Promise.all([
+		listTemplates(),
+		listEmployees(),
+		listSkipRefs(),
+	]);
+	const today = todayIso();
+	const sends = upcomingSends(templates, employees, today);
+	const applied = applySendSkips(sends, skips, templates);
+	return {
+		...applied,
+		templatesOn: templates.filter((template) => template.enabled).length,
+		today,
+	};
+}
+
+export async function listSkipRefs(): Promise<SendSkipRef[]> {
+	const pool = await sqlPool();
+	await ensurePrimepulse(pool);
+	const result = await pool.request().query(`
+		SELECT templateId, associateOID, milestoneType, milestoneDate
+		FROM [primepulse].[SendSkip]
+	`);
+	const skips: SendSkipRef[] = [];
+	for (const row of result.recordset ?? []) {
+		const milestoneType =
+			row.milestoneType === "birthday" ? "birthday" : "anniversary";
+		skips.push({
+			templateId: Number(row.templateId),
+			associateOID: String(row.associateOID ?? ""),
+			milestoneType,
+			milestoneDate: String(row.milestoneDate ?? "").slice(0, 10),
+		});
+	}
+	return skips;
+}
+
 export async function listSentKeys() {
 	const pool = await sqlPool();
 	await ensurePrimepulse(pool);
@@ -1125,6 +1169,28 @@ export async function recordSendSkip(skip: {
 		if (sqlNumber(error) === 2627 || sqlNumber(error) === 2601) return;
 		throw error;
 	}
+}
+
+export async function removeSendSkip(skip: {
+	templateId: number;
+	associateOID: string;
+	milestoneType: string;
+	milestoneDate: string;
+}) {
+	const pool = await sqlPool();
+	await ensurePrimepulse(pool);
+	const request = pool.request();
+	request.input("templateId", sql.Int, skip.templateId);
+	request.input("oid", sql.NVarChar(128), skip.associateOID);
+	request.input("type", sql.NVarChar(32), skip.milestoneType);
+	request.input("date", sql.NVarChar(10), skip.milestoneDate.slice(0, 10));
+	await request.query(`
+		DELETE FROM [primepulse].[SendSkip]
+		WHERE templateId = @templateId
+			AND associateOID = @oid
+			AND milestoneType = @type
+			AND milestoneDate = @date
+	`);
 }
 
 function sqlNumber(error: unknown) {

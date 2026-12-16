@@ -46,5 +46,8 @@ export function instrumentEmailHtml(
 	// No ".gif" suffix: this server 404s extension URLs before the route runs.
 	// The response is still image/gif.
 	const pixel = `<img src="${base}/t/o/${token}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
+	if (/<\/body>/i.test(linked)) {
+		return linked.replace(/<\/body>/i, `${pixel}</body>`);
+	}
 	return `${linked}${pixel}`;
 }

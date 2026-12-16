@@ -248,7 +248,7 @@ export function AnalyticsScreen() {
 					<CardContent className="p-4 pt-0">
 						{analytics.data && analytics.data.totalOpens === 0 ? (
 							<p className="py-8 text-sm text-muted-foreground">
-								No opens for messages queued in this range.
+								No opens for messages sent in this range.
 							</p>
 						) : (
 							<EngagementChart
@@ -286,7 +286,7 @@ export function AnalyticsScreen() {
 							{analytics.data && analytics.data.sends.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={4} className="text-muted-foreground">
-										No messages queued in this range.
+										No messages sent in this range.
 									</TableCell>
 								</TableRow>
 							) : null}

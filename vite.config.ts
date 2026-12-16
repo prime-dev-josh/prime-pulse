@@ -8,11 +8,7 @@ import { nitro } from "nitro/vite";
 import { defineConfig, type Plugin } from "vite";
 
 function rewriteTrackingGif(): Plugin {
-	const rewrite = (
-		req: { url?: string },
-		_res: unknown,
-		next: () => void,
-	) => {
+	const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
 		const url = req.url ?? "";
 		const path = url.split("?")[0] ?? "";
 		if (path.startsWith("/t/o/") && path.endsWith(".gif")) {
@@ -38,13 +34,7 @@ const config = defineConfig({
 		dedupe: ["react", "react-dom"],
 	},
 	ssr: {
-		external: [
-			"mssql",
-			"tedious",
-			"@azure/identity",
-			"@azure/service-bus",
-			"@react-pdf/renderer",
-		],
+		external: ["mssql", "tedious", "@azure/identity", "@react-pdf/renderer"],
 	},
 	optimizeDeps: {
 		include: [
@@ -60,13 +50,7 @@ const config = defineConfig({
 		devtools(),
 		nitro({
 			rollupConfig: {
-				external: [
-					/^@sentry\//,
-					"mssql",
-					"tedious",
-					"@azure/identity",
-					"@azure/service-bus",
-				],
+				external: [/^@sentry\//, "mssql", "tedious", "@azure/identity"],
 			},
 		}),
 		tailwindcss(),

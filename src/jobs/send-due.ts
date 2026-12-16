@@ -1,16 +1,15 @@
 /**
  * Due-mail job for the next team to schedule.
  *
- * Dry-run (default): print how many notes are due. Nothing is queued.
+ * Dry-run (default): print how many notes are due. Nothing is sent.
  *   npm run send-due
  *
- * Publish: queue each due note on Service Bus, then record SendSkip.
+ * Publish: send each due note through Microsoft Graph, then record SendSkip.
  *   npm run send-due -- --publish
  *
  * Run every 15 minutes (or more often) where this process can reach Azure SQL
- * and Service Bus. Employee day-of notes use a unique organic ET time between
- * sendAt and sendAt+2h (never on :00, :15, :30, or :45). Other kinds send at
- * sendAt. SendSkip must not already have a row for that recipient/day.
+ * and Microsoft Graph. Every kind sends at its template sendAt (Eastern).
+ * SendSkip must not already have a row for that recipient/day.
  * The App Service web app is not the scheduler.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -77,9 +76,7 @@ for (const message of plan.messages) {
 			people: employees,
 		});
 		await recordSendSkip(message.skip);
-		const when =
-			message.organicSendAt != null ? ` @ ${message.organicSendAt} ET` : "";
-		console.log(`queued ${message.kind} ${label}${when}`);
+		console.log(`sent ${message.kind} ${label}`);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : "send failed";
 		failed.push(`${label}: ${reason}`);
@@ -93,7 +90,7 @@ console.log(
 			mode: "publish",
 			today: plan.today,
 			timeEt: plan.time,
-			queued: plan.messages.length - failed.length,
+			sent: plan.messages.length - failed.length,
 			failed: failed.length,
 		},
 		null,

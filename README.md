@@ -1,217 +1,78 @@
-Welcome to your new TanStack Start app!
+# Prime Pulse
 
-# Getting Started
+Prime Pulse previews and sends Prime AE milestone email from ADP employees in Azure SQL (`atg-requirements`, schema `primepulse`). Templates, Calendar, and Engagement are the three screens. Calendar shows who would get a note. Nothing is mailed from that screen.
 
-To run this application:
+Mail goes out through Microsoft Graph `sendMail`. Opens stay on Pulse pixels (`/t/o`). The website is not the scheduler. `npm run send-due` is.
+
+## Run locally
 
 ```bash
 npm install
+az login
 npm run dev
 ```
 
-# Building For Production
+The app is at http://localhost:3000. `az login` is how local SQL and Graph calls get a token. On App Service, the managed identity is used instead.
 
-To build this application for production:
+`.env` is gitignored. Create it in the repo root. The process reads it for the dev server and for `npm run send-due`.
 
-```bash
-npm run build
-```
+## Environment
 
-## Styling
-
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
-
-### Removing Tailwind CSS
-
-If you prefer not to use Tailwind CSS:
-
-1. Remove the demo pages in `src/routes/demo/`
-2. Replace the Tailwind import in `src/styles.css` with your own styles
-3. Remove `tailwindcss()` from the plugins array in `vite.config.ts`
-4. Remove `@tailwindcss/vite` and `tailwindcss` from `package.json`
-
-## Linting & Formatting
-
-This project uses [Biome](https://biomejs.dev/) for linting and formatting. The following scripts are available:
-
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GRAPH_SENDER_UPN` | To send | Mailbox Graph sends as (for example `noreply@primeeng.com`). You never sign in as this mailbox. |
+| `AZURE_TENANT_ID` | To send locally | Entra tenant id for the app registration used by local Graph. |
+| `GRAPH_APP_CLIENT_ID` | To send locally | Application (client) ID of that app registration. Not the mailbox. |
+| `GRAPH_APP_CLIENT_SECRET` | To send locally | Client secret for that app registration. |
+| `PUBLIC_APP_ORIGIN` | To track | Origin baked into open pixels and tracked links. Local: `http://localhost:3000`. Production: the public site URL, no trailing slash. `send-due` has no browser request, so an empty value sends with no tracking row. |
+| `PRIME_CEO_EMAIL` | No | CEO mailbox for CEO notes and `{{ceoEmail}}` CC. Defaults to `kbergman@primeeng.com`. |
+| `AZURE_SQL_SERVER` | No | Defaults to `sql-primeae-eastus2.database.windows.net`. |
+| `AZURE_SQL_DATABASE` | No | Defaults to `atg-requirements`. |
+| `AZURE_CLIENT_ID` | On App Service | Client id of the user-assigned managed identity. Leave unset locally. |
 
 ```bash
-npm run lint
-npm run format
-npm run check
+# Mailbox Microsoft Graph sends as. Not a login.
+GRAPH_SENDER_UPN=noreply@primeeng.com
+
+# Local Graph send: Entra app registration with application Mail.Send.
+AZURE_TENANT_ID=
+GRAPH_APP_CLIENT_ID=
+GRAPH_APP_CLIENT_SECRET=
+
+# Public origin for open pixels and tracked links.
+PUBLIC_APP_ORIGIN=http://localhost:3000
+
+# Optional. CEO notes and {{ceoEmail}} CC.
+# PRIME_CEO_EMAIL=kbergman@primeeng.com
+
+# Optional. Defaults match the Azure SQL setup above.
+# AZURE_SQL_SERVER=sql-primeae-eastus2.database.windows.net
+# AZURE_SQL_DATABASE=atg-requirements
+
+# App Service only, when the identity is user-assigned.
+# AZURE_CLIENT_ID=
 ```
 
+SQL still uses `az login` locally and the managed identity on App Service. Graph send does not. Local Send Test and `npm run send-due -- --publish` use the app registration (`AZURE_TENANT_ID`, `GRAPH_APP_CLIENT_ID`, `GRAPH_APP_CLIENT_SECRET`). App Service uses `ManagedIdentityCredential`. Both identities need Microsoft Graph **application** permission `Mail.Send` with admin consent. A user-assigned managed identity cannot have a client secret, so local Graph needs a regular app registration. `scripts/grant-app-identity.sql` is the SQL grant for the current Pulse identity.
 
-## Deploy with Nitro
+Send Test is available only when `NODE_ENV` is not `production`.
 
-This project uses Nitro as a generic server adapter, so it can run on any Node-compatible host.
+## Due mail
+
+Every template sends at its `sendAt` in `America/New_York`, on the day it is due. Employee day-of notes use that same clock. They are not spread across a later window.
+
+```bash
+npm run send-due
+npm run send-due -- --publish
+```
+
+The first command prints what is due and sends nothing. `--publish` sends through Graph, then records `SendSkip` so the same note is not sent again. Run it about every 15 minutes on a host that can reach Azure SQL and Microsoft Graph. A run before `sendAt` exits with nothing to send.
+
+## Production build
 
 ```bash
 npm run build
 node .output/server/index.mjs
 ```
 
-The build output is a self-contained Node server. To deploy, push the `.output/` directory to your host (Render, Fly.io, your own VPS, etc.) and run the server command above.
-
-For host-specific presets (Vercel, Netlify, Cloudflare, AWS Lambda, etc.) and tuning, see https://v3.nitro.build/deploy.
-
-
-## Shadcn
-
-Add components using the latest version of [Shadcn](https://ui.shadcn.com/).
-
-```bash
-pnpm dlx shadcn@latest add button
-```
-
-
-
-## Routing
-
-This project uses [TanStack Router](https://tanstack.com/router) with file-based routing. Routes are managed as files in `src/routes`.
-
-### Adding A Route
-
-To add a new route to your application just add a new file in the `./src/routes` directory.
-
-TanStack will automatically generate the content of the route file for you.
-
-Now that you have two routes you can use a `Link` component to navigate between them.
-
-### Adding Links
-
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
-
-```tsx
-import { Link } from "@tanstack/react-router";
-```
-
-Then anywhere in your JSX you can use it like so:
-
-```tsx
-<Link to="/about">About</Link>
-```
-
-This will create a link that will navigate to the `/about` route.
-
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
-
-### Using A Layout
-
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you render `{children}` in the `shellComponent`.
-
-Here is an example layout that includes a header:
-
-```tsx
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'My App' },
-    ],
-  }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <header>
-          <nav>
-            <Link to="/">Home</Link>
-            <Link to="/about">About</Link>
-          </nav>
-        </header>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
-})
-```
-
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
-
-## Server Functions
-
-TanStack Start provides server functions that allow you to write server-side code that seamlessly integrates with your client components.
-
-```tsx
-import { createServerFn } from '@tanstack/react-start'
-
-const getServerTime = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  return new Date().toISOString()
-})
-
-// Use in a component
-function MyComponent() {
-  const [time, setTime] = useState('')
-  
-  useEffect(() => {
-    getServerTime().then(setTime)
-  }, [])
-  
-  return <div>Server time: {time}</div>
-}
-```
-
-## API Routes
-
-You can create API routes by using the `server` property in your route definitions:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-import { json } from '@tanstack/react-start'
-
-export const Route = createFileRoute('/api/hello')({
-  server: {
-    handlers: {
-      GET: () => json({ message: 'Hello, World!' }),
-    },
-  },
-})
-```
-
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-
-export const Route = createFileRoute('/people')({
-  loader: async () => {
-    const response = await fetch('https://swapi.dev/api/people')
-    return response.json()
-  },
-  component: PeopleComponent,
-})
-
-function PeopleComponent() {
-  const data = Route.useLoaderData()
-  return (
-    <ul>
-      {data.results.map((person) => (
-        <li key={person.name}>{person.name}</li>
-      ))}
-    </ul>
-  )
-}
-```
-
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
-
-For TanStack Start specific documentation, visit [TanStack Start](https://tanstack.com/start).
+Set `PUBLIC_APP_ORIGIN`, `GRAPH_SENDER_UPN`, and `AZURE_CLIENT_ID` on the host. Do not rely on a `.env` file there.

@@ -1,4 +1,12 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { Bold, Italic, Underline } from "lucide-react";
+import {
+	forwardRef,
+	type ReactNode,
+	useEffect,
+	useImperativeHandle,
+	useRef,
+	useState,
+} from "react";
 import {
 	BODY_IMAGE_ACCEPT,
 	type BodyMedia,
@@ -8,6 +16,23 @@ import {
 	MAX_BODY_IMAGE_WIDTH,
 	splitEmailBody,
 } from "#/lib/email-body";
+import {
+	BODY_FONT_SIZES,
+	BODY_TEXT_COLORS,
+	escapeHtml,
+	marksFromElement,
+	normalizeColor,
+	paintFormattedHtml,
+	parseFontSize,
+	sanitizePastedHtml,
+	wrapWithMarks,
+} from "#/lib/email-format";
+import {
+	EMAIL_BODY_LINE_HEIGHT,
+	EMAIL_BODY_SIZE_PX,
+	EMAIL_FONT,
+	EMAIL_INK,
+} from "#/lib/email-preview";
 import { cn } from "#/lib/utils";
 
 export type EmailBodyEditorHandle = {
@@ -19,6 +44,22 @@ export type EmailBodyEditorHandle = {
 		width?: number;
 	}) => void;
 	focus: () => void;
+};
+
+type EditorMarks = {
+	bold: boolean;
+	italic: boolean;
+	underline: boolean;
+	color: string;
+	size: number | null;
+};
+
+const EMPTY_MARKS: EditorMarks = {
+	bold: false,
+	italic: false,
+	underline: false,
+	color: "",
+	size: null,
 };
 
 export const EmailBodyEditor = forwardRef<
@@ -36,9 +77,11 @@ export const EmailBodyEditor = forwardRef<
 	ref,
 ) {
 	const rootRef = useRef<HTMLDivElement>(null);
+	const savedRange = useRef<Range | null>(null);
 	const emittedRef = useRef(value);
 	const mediaRef = useRef(media);
 	mediaRef.current = media;
+	const [marks, setMarks] = useState<EditorMarks>(EMPTY_MARKS);
 
 	function emit(next: string) {
 		emittedRef.current = next;
@@ -52,7 +95,7 @@ export const EmailBodyEditor = forwardRef<
 		const blocks = splitEmailBody(body, mediaRef.current);
 		for (const block of blocks) {
 			if (block.type === "text") {
-				appendText(root, block.value);
+				paintFormattedHtml(root, block.value);
 			} else {
 				root.appendChild(
 					createImageNode({
@@ -76,6 +119,24 @@ export const EmailBodyEditor = forwardRef<
 		emittedRef.current = value;
 		paint(value);
 	}, [value]);
+
+	useEffect(() => {
+		function syncMarks() {
+			const root = rootRef.current;
+			const selection = window.getSelection();
+			if (
+				!root ||
+				!selection?.anchorNode ||
+				!root.contains(selection.anchorNode)
+			) {
+				return;
+			}
+			saveRange(root, savedRange);
+			setMarks(readMarks(root, selection));
+		}
+		document.addEventListener("selectionchange", syncMarks);
+		return () => document.removeEventListener("selectionchange", syncMarks);
+	}, []);
 
 	useImperativeHandle(ref, () => ({
 		focus() {
@@ -107,75 +168,327 @@ export const EmailBodyEditor = forwardRef<
 		},
 	}));
 
+	function runFormat(action: () => void) {
+		const root = rootRef.current;
+		if (!root) return;
+		restoreRange(root, savedRange);
+		root.focus();
+		document.execCommand("styleWithCSS", false, "true");
+		action();
+		saveRange(root, savedRange);
+		emit(serializeEditor(root));
+		const selection = window.getSelection();
+		if (selection) setMarks(readMarks(root, selection));
+	}
+
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: contenteditable is required so GIFs can play and be resized inline
 		<div
-			id={id}
-			ref={rootRef}
-			role="textbox"
-			aria-multiline="true"
-			aria-label="Body"
-			tabIndex={0}
-			contentEditable
-			suppressContentEditableWarning
 			className={cn(
-				"min-h-48 w-full overflow-auto rounded-md border border-input bg-card px-3 py-2 text-base leading-relaxed shadow-sm outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm",
-				"whitespace-pre-wrap",
+				"overflow-hidden rounded-md border border-input bg-card shadow-sm focus-within:ring-1 focus-within:ring-ring",
 				className,
 			)}
-			onInput={() => {
-				const root = rootRef.current;
-				if (!root) return;
-				emit(serializeEditor(root));
-			}}
-			onPaste={(event) => {
-				const files = [...event.clipboardData.files];
-				if (files.length) {
+		>
+			<div
+				role="toolbar"
+				aria-label="Text formatting"
+				aria-controls={id}
+				className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/60 px-2 py-1.5"
+				onMouseDown={(event) => {
+					event.preventDefault();
+					saveRange(rootRef.current, savedRange);
+				}}
+			>
+				<FormatToggle
+					label="Bold"
+					active={marks.bold}
+					onClick={() => runFormat(() => document.execCommand("bold"))}
+				>
+					<Bold />
+				</FormatToggle>
+				<FormatToggle
+					label="Italic"
+					active={marks.italic}
+					onClick={() => runFormat(() => document.execCommand("italic"))}
+				>
+					<Italic />
+				</FormatToggle>
+				<FormatToggle
+					label="Underline"
+					active={marks.underline}
+					onClick={() => runFormat(() => document.execCommand("underline"))}
+				>
+					<Underline />
+				</FormatToggle>
+				<span className="mx-1 h-5 w-px bg-border" aria-hidden />
+				{BODY_FONT_SIZES.map((size) => (
+					<FormatToggle
+						key={size}
+						label={`${size} pixel text`}
+						active={marks.size === size}
+						onClick={() =>
+							runFormat(() => applyFontSize(rootRef.current, size))
+						}
+					>
+						{size}
+					</FormatToggle>
+				))}
+				<span className="mx-1 h-5 w-px bg-border" aria-hidden />
+				{BODY_TEXT_COLORS.map((swatch) => (
+					<button
+						key={swatch.value}
+						type="button"
+						title={swatch.label}
+						aria-label={swatch.label}
+						aria-pressed={marks.color === swatch.value}
+						className={cn(
+							"h-6 w-6 rounded-full border border-black/10 shadow-sm",
+							marks.color === swatch.value
+								? "ring-2 ring-ring ring-offset-1 ring-offset-background"
+								: "hover:scale-105",
+						)}
+						style={{ background: swatch.value }}
+						onClick={() =>
+							runFormat(() =>
+								document.execCommand("foreColor", false, swatch.value),
+							)
+						}
+					/>
+				))}
+				<label
+					className="relative ml-1 h-6 w-6 overflow-hidden rounded-full border border-dashed border-input shadow-sm"
+					title="Custom color"
+				>
+					<span className="sr-only">Custom color</span>
+					<input
+						type="color"
+						value={marks.color || "#231b4b"}
+						aria-label="Custom color"
+						className="absolute inset-0 cursor-pointer opacity-0"
+						onMouseDown={(event) => {
+							event.stopPropagation();
+							saveRange(rootRef.current, savedRange);
+						}}
+						onChange={(event) => {
+							const color = normalizeColor(event.target.value);
+							if (!color) return;
+							runFormat(() => document.execCommand("foreColor", false, color));
+						}}
+					/>
+					<span
+						className="pointer-events-none block h-full w-full rounded-full"
+						style={{
+							background:
+								"conic-gradient(#f15d2c, #243d8a, #00ad72, #d13438, #f15d2c)",
+						}}
+					/>
+				</label>
+			</div>
+			{/* biome-ignore lint/a11y/useSemanticElements: contenteditable is required so GIFs can play and be resized inline */}
+			<div
+				id={id}
+				ref={rootRef}
+				role="textbox"
+				aria-multiline="true"
+				aria-label="Body"
+				tabIndex={0}
+				contentEditable
+				suppressContentEditableWarning
+				className={cn(
+					"min-h-48 w-full overflow-auto bg-card px-3 py-2 outline-none",
+					"whitespace-pre-wrap",
+				)}
+				style={{
+					fontFamily: EMAIL_FONT,
+					fontSize: `${EMAIL_BODY_SIZE_PX}px`,
+					lineHeight: EMAIL_BODY_LINE_HEIGHT,
+					color: EMAIL_INK,
+				}}
+				onInput={() => {
+					const root = rootRef.current;
+					if (!root) return;
+					emit(serializeEditor(root));
+				}}
+				onPaste={(event) => {
+					const files = [...event.clipboardData.files];
+					if (files.length) {
+						event.preventDefault();
+						onFiles?.(files);
+						return;
+					}
+					const html = event.clipboardData.getData("text/html");
+					if (html) {
+						event.preventDefault();
+						const safe = sanitizePastedHtml(html);
+						if (safe) {
+							runFormat(() =>
+								document.execCommand(
+									"insertHTML",
+									false,
+									safe.replace(/\n/g, "<br>"),
+								),
+							);
+							return;
+						}
+					}
+					const text = event.clipboardData.getData("text/plain");
+					if (!text) return;
+					event.preventDefault();
+					insertAtCaret(event.currentTarget, document.createTextNode(text));
+					emit(serializeEditor(event.currentTarget));
+				}}
+				onDragOver={(event) => {
+					if (event.dataTransfer.types.includes("Files")) {
+						event.preventDefault();
+					}
+				}}
+				onDrop={(event) => {
+					const files = [...event.dataTransfer.files].filter((file) =>
+						BODY_IMAGE_ACCEPT.split(",").includes(file.type),
+					);
+					if (!files.length) return;
 					event.preventDefault();
 					onFiles?.(files);
-					return;
-				}
-				const text = event.clipboardData.getData("text/plain");
-				if (!text) return;
-				event.preventDefault();
-				insertAtCaret(event.currentTarget, document.createTextNode(text));
-				emit(serializeEditor(event.currentTarget));
-			}}
-			onDragOver={(event) => {
-				if (event.dataTransfer.types.includes("Files")) {
+				}}
+				onClick={(event) => {
+					const image = (event.target as HTMLElement).closest(
+						"[data-body-image]",
+					);
+					selectImage(
+						rootRef.current,
+						image instanceof HTMLElement ? image : null,
+					);
+				}}
+				onKeyDown={(event) => {
+					if (event.key !== "Backspace" && event.key !== "Delete") return;
+					const selected = rootRef.current?.querySelector(
+						"[data-body-image][data-selected]",
+					);
+					if (!(selected instanceof HTMLElement)) return;
 					event.preventDefault();
-				}
-			}}
-			onDrop={(event) => {
-				const files = [...event.dataTransfer.files].filter((file) =>
-					BODY_IMAGE_ACCEPT.split(",").includes(file.type),
-				);
-				if (!files.length) return;
-				event.preventDefault();
-				onFiles?.(files);
-			}}
-			onClick={(event) => {
-				const image = (event.target as HTMLElement).closest(
-					"[data-body-image]",
-				);
-				selectImage(
-					rootRef.current,
-					image instanceof HTMLElement ? image : null,
-				);
-			}}
-			onKeyDown={(event) => {
-				if (event.key !== "Backspace" && event.key !== "Delete") return;
-				const selected = rootRef.current?.querySelector(
-					"[data-body-image][data-selected]",
-				);
-				if (!(selected instanceof HTMLElement)) return;
-				event.preventDefault();
-				selected.remove();
-				emit(serializeEditor(event.currentTarget));
-			}}
-		/>
+					selected.remove();
+					emit(serializeEditor(event.currentTarget));
+				}}
+			/>
+		</div>
 	);
 });
+
+function FormatToggle({
+	label,
+	active,
+	onClick,
+	children,
+}: {
+	label: string;
+	active: boolean;
+	onClick: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			title={label}
+			aria-label={label}
+			aria-pressed={active}
+			className={cn(
+				"inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-xs font-medium [&_svg]:h-3.5 [&_svg]:w-3.5",
+				active
+					? "bg-background text-foreground shadow-sm"
+					: "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+			)}
+			onClick={onClick}
+		>
+			{children}
+		</button>
+	);
+}
+
+function readMarks(root: HTMLElement, selection: Selection): EditorMarks {
+	try {
+		return {
+			bold: document.queryCommandState("bold"),
+			italic: document.queryCommandState("italic"),
+			underline: document.queryCommandState("underline"),
+			color: readInlineColor(root, selection),
+			size: readSelectionSize(root, selection),
+		};
+	} catch {
+		return EMPTY_MARKS;
+	}
+}
+
+function formatAncestor(root: HTMLElement, selection: Selection) {
+	const node = selection.anchorNode;
+	if (!node || !root.contains(node)) return null;
+	return node instanceof Element ? node : node.parentElement;
+}
+
+function readInlineColor(root: HTMLElement, selection: Selection) {
+	let current = formatAncestor(root, selection);
+	while (current && current !== root) {
+		const color = normalizeColor(current.style.color);
+		if (color) return color;
+		current = current.parentElement;
+	}
+	return "";
+}
+
+function readSelectionSize(root: HTMLElement, selection: Selection) {
+	let current = formatAncestor(root, selection);
+	while (current && current !== root) {
+		const size = parseFontSize(current.style.fontSize);
+		if (size) return BODY_FONT_SIZES.find((item) => item === size) ?? null;
+		current = current.parentElement;
+	}
+	return null;
+}
+
+function applyFontSize(root: HTMLElement | null, px: number) {
+	if (!root) return;
+	document.execCommand("fontSize", false, "7");
+	for (const node of root.querySelectorAll("font[size='7'], span")) {
+		if (!(node instanceof HTMLElement)) continue;
+		const fontSize = node.style.fontSize;
+		if (
+			node.getAttribute("size") === "7" ||
+			fontSize === "xxx-large" ||
+			fontSize === "xx-large" ||
+			fontSize === "-webkit-xxx-large"
+		) {
+			node.removeAttribute("size");
+			node.style.fontSize = `${px}px`;
+		}
+	}
+}
+
+function saveRange(
+	root: HTMLElement | null,
+	bucket: { current: Range | null },
+) {
+	const selection = window.getSelection();
+	if (
+		!root ||
+		!selection?.rangeCount ||
+		!selection.anchorNode ||
+		!root.contains(selection.anchorNode)
+	) {
+		return;
+	}
+	bucket.current = selection.getRangeAt(0).cloneRange();
+}
+
+function restoreRange(root: HTMLElement, bucket: { current: Range | null }) {
+	const range = bucket.current;
+	if (!range) {
+		root.focus();
+		return;
+	}
+	const selection = window.getSelection();
+	if (!selection) return;
+	selection.removeAllRanges();
+	selection.addRange(range);
+	root.focus();
+}
 
 function paddedToken(root: HTMLElement, text: string) {
 	const sel = window.getSelection();
@@ -190,14 +503,6 @@ function paddedToken(root: HTMLElement, text: string) {
 			? (node.textContent ?? "").slice(0, offset)
 			: serializeEditor(root);
 	return source.endsWith(" ") || source.length === 0 ? text : ` ${text}`;
-}
-
-function appendText(root: HTMLElement, value: string) {
-	const lines = value.split("\n");
-	for (let index = 0; index < lines.length; index += 1) {
-		if (index > 0) root.appendChild(document.createElement("br"));
-		if (lines[index]) root.appendChild(document.createTextNode(lines[index]));
-	}
 }
 
 function createImageNode({
@@ -334,7 +639,7 @@ function serializeEditor(root: HTMLElement) {
 	let out = "";
 	const walk = (node: Node) => {
 		if (node.nodeType === Node.TEXT_NODE) {
-			out += node.textContent ?? "";
+			out += escapeHtml(node.textContent ?? "");
 			return;
 		}
 		if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -358,7 +663,19 @@ function serializeEditor(root: HTMLElement) {
 			if (!out.endsWith("\n")) out += "\n";
 			return;
 		}
+		if (/^(B|STRONG|I|EM|U|SPAN|FONT)$/.test(el.tagName)) {
+			out += wrapWithMarks(serializeChildren(el), marksFromElement(el));
+			return;
+		}
 		for (const child of el.childNodes) walk(child);
+	};
+	const serializeChildren = (el: HTMLElement) => {
+		const saved = out;
+		out = "";
+		for (const child of el.childNodes) walk(child);
+		const inner = out;
+		out = saved;
+		return inner;
 	};
 	for (const child of root.childNodes) walk(child);
 	return out.replace(/\n+$/, "");

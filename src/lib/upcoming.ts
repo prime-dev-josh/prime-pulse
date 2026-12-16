@@ -1,0 +1,498 @@
+import { formatDate, normalizeSendAt } from "#/lib/dates";
+import {
+	descendantsOf,
+	directReportsOf,
+	findCeo,
+	listBlLeaders,
+	listManagers,
+} from "#/lib/hierarchy";
+import {
+	DEFAULT_CEO_EMAIL,
+	isEmailAddress,
+	resolveCeoEmails,
+} from "#/lib/notify";
+import {
+	addDays,
+	clampDay,
+	compareIso,
+	employeeListText,
+	fillPlaceholders,
+	firstName,
+	locationMonthMarks,
+	monthLabel,
+	nextCeoMonth,
+	nextMonthDay,
+	parseIso,
+	toIso,
+	yearsOn,
+} from "#/lib/schedule";
+import type {
+	EmailTemplate,
+	EmployeeRow,
+	MilestoneType,
+	SkippedNote,
+	UpcomingPerson,
+	UpcomingSend,
+} from "#/lib/types";
+import { milestoneTypeForTemplate } from "#/lib/types";
+
+const HORIZON_DAYS = 60;
+
+export type SendSkipRef = {
+	templateId: number;
+	associateOID: string;
+	milestoneType: MilestoneType;
+	milestoneDate: string;
+};
+
+function uniqueEmails(values: Array<string | null | undefined>) {
+	const emails: string[] = [];
+	const seen = new Set<string>();
+	for (const value of values) {
+		if (!value || !isEmailAddress(value)) continue;
+		const key = value.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		emails.push(value);
+	}
+	return emails;
+}
+
+function rendered(
+	template: EmailTemplate,
+	values: Record<string, string | number | null | undefined>,
+) {
+	return {
+		subjectPreview: fillPlaceholders(template.emailSubject, values),
+		bodyPreview: fillPlaceholders(template.emailBody, values),
+	};
+}
+
+function personEvent(
+	employee: EmployeeRow,
+	milestoneType: MilestoneType,
+	onIso: string,
+	source: string | null,
+): UpcomingPerson | null {
+	const years = milestoneType === "anniversary" ? yearsOn(source, onIso) : null;
+	if (milestoneType === "anniversary" && years == null) return null;
+	return {
+		associateOID: employee.associateOID,
+		displayName: employee.displayName,
+		email: employee.email,
+		milestoneType,
+		date: onIso,
+		years,
+	};
+}
+
+function peopleInMonth(
+	employees: EmployeeRow[],
+	milestoneType: MilestoneType,
+	year: number,
+	month: number,
+	sourceOf: (employee: EmployeeRow) => string | null,
+) {
+	const people: UpcomingPerson[] = [];
+	for (const employee of employees) {
+		const source = sourceOf(employee);
+		const parsed = parseIso(source);
+		if (!parsed || parsed.month !== month) continue;
+		const onIso = toIso(
+			year,
+			parsed.month,
+			clampDay(year, parsed.month, parsed.day),
+		);
+		const person = personEvent(employee, milestoneType, onIso, source);
+		if (person) people.push(person);
+	}
+	people.sort(
+		(a, b) =>
+			a.date.localeCompare(b.date) ||
+			a.displayName.localeCompare(b.displayName),
+	);
+	return people;
+}
+
+function milestoneSource(employee: EmployeeRow, milestoneType: MilestoneType) {
+	return milestoneType === "birthday"
+		? employee.birthDate
+		: employee.anniversaryDate;
+}
+
+function monthlyWindow(leadDays: number, fromIso: string) {
+	const lead = Math.min(28, Math.max(0, Math.trunc(leadDays)));
+	const target = nextCeoMonth(lead, fromIso);
+	return {
+		...target,
+		lead,
+		sendDate: addDays(target.monthStart, -lead),
+		monthName: monthLabel(target.year, target.month),
+	};
+}
+
+function employeeDaySends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+) {
+	const milestoneType = milestoneTypeForTemplate(template);
+	const sends: UpcomingSend[] = [];
+	const horizon = addDays(fromIso, HORIZON_DAYS);
+	for (const employee of employees) {
+		const source = milestoneSource(employee, milestoneType);
+		const parsed = parseIso(source);
+		if (!parsed) continue;
+		const sendDate = nextMonthDay(parsed.month, parsed.day, fromIso);
+		if (!sendDate || compareIso(sendDate, horizon) > 0) continue;
+		const person = personEvent(employee, milestoneType, sendDate, source);
+		if (!person) continue;
+		sends.push({
+			id: `${template.id}:${milestoneType}:${employee.associateOID}:${sendDate}`,
+			templateId: template.id,
+			templateName: template.name,
+			kind: template.kind,
+			sendDate,
+			sendAt: normalizeSendAt(template.sendAt),
+			recipientName: employee.displayName,
+			recipientEmails: uniqueEmails([employee.email]),
+			summary: `${milestoneType} on ${formatDate(sendDate)}`,
+			emailMedia: template.emailMedia,
+			...rendered(template, {
+				employeeName: employee.displayName,
+				firstName: firstName(employee.displayName),
+				date: formatDate(sendDate),
+				years: person.years,
+				office: employee.officeName ?? "",
+			}),
+			employees: [person],
+		});
+	}
+	return sends;
+}
+
+function monthlySend(
+	template: EmailTemplate,
+	recipientName: string,
+	recipientEmails: string[],
+	people: UpcomingPerson[],
+	window: ReturnType<typeof monthlyWindow>,
+	values: Record<string, string | number | null | undefined>,
+	id: string,
+): UpcomingSend | null {
+	if (!people.length) return null;
+	return {
+		id,
+		templateId: template.id,
+		templateName: template.name,
+		kind: template.kind,
+		sendDate: window.sendDate,
+		sendAt: normalizeSendAt(template.sendAt),
+		recipientName,
+		recipientEmails,
+		summary: `${people.length} milestone${people.length === 1 ? "" : "s"} in ${window.monthName}`,
+		emailMedia: template.emailMedia,
+		...rendered(template, values),
+		employees: people,
+		cohortMonth: window.monthName,
+	};
+}
+
+function managerMonthSends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+) {
+	const milestoneType = milestoneTypeForTemplate(template);
+	const window = monthlyWindow(template.daysBeforeMonthStart, fromIso);
+	const sends: UpcomingSend[] = [];
+	for (const option of listManagers(employees)) {
+		const manager = employees.find(
+			(employee) => employee.associateOID === option.associateOID,
+		);
+		if (!manager) continue;
+		const people = peopleInMonth(
+			directReportsOf(manager.associateOID, employees),
+			milestoneType,
+			window.year,
+			window.month,
+			(employee) => milestoneSource(employee, milestoneType),
+		);
+		const send = monthlySend(
+			template,
+			manager.displayName,
+			uniqueEmails([manager.email]),
+			people,
+			window,
+			{
+				managerName: manager.displayName,
+				month: window.monthName,
+				count: people.length,
+				employeeList: employeeListText(people, formatDate),
+			},
+			`${template.id}:manager:${manager.associateOID}:${window.sendDate}`,
+		);
+		if (send) sends.push(send);
+	}
+	return sends;
+}
+
+function bllMonthSends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+) {
+	const milestoneType = milestoneTypeForTemplate(template);
+	const window = monthlyWindow(template.daysBeforeMonthStart, fromIso);
+	const sends: UpcomingSend[] = [];
+	for (const option of listBlLeaders(employees)) {
+		const leader = employees.find(
+			(employee) => employee.associateOID === option.associateOID,
+		);
+		if (!leader) continue;
+		const people = peopleInMonth(
+			descendantsOf(leader.associateOID, employees),
+			milestoneType,
+			window.year,
+			window.month,
+			(employee) => milestoneSource(employee, milestoneType),
+		);
+		const send = monthlySend(
+			template,
+			leader.displayName,
+			uniqueEmails([leader.email]),
+			people,
+			window,
+			{
+				leaderName: leader.displayName,
+				month: window.monthName,
+				count: people.length,
+				employeeList: employeeListText(people, formatDate),
+			},
+			`${template.id}:bll:${leader.associateOID}:${window.sendDate}`,
+		);
+		if (send) sends.push(send);
+	}
+	return sends;
+}
+
+function locationMonthSends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+) {
+	const milestoneType = milestoneTypeForTemplate(template);
+	const window = monthlyWindow(template.daysBeforeMonthStart, fromIso);
+	const people = peopleInMonth(
+		employees,
+		milestoneType,
+		window.year,
+		window.month,
+		(employee) => milestoneSource(employee, milestoneType),
+	);
+	const marks = locationMonthMarks(
+		employees,
+		milestoneType,
+		formatDate,
+		window.lead,
+		fromIso,
+	);
+	const send = monthlySend(
+		template,
+		"Location",
+		uniqueEmails(template.toEmails),
+		people,
+		window,
+		{
+			month: marks.month,
+			count: marks.count,
+			employeeList: marks.employeeList,
+		},
+		`${template.id}:location:${window.sendDate}`,
+	);
+	return send ? [send] : [];
+}
+
+function ceoMonthSends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+	ceoEmails: string[],
+) {
+	const marks = new Set(template.anniversaryYears);
+	if (!marks.size) return [];
+	const window = monthlyWindow(template.daysBeforeMonthStart, fromIso);
+	const people: UpcomingPerson[] = [];
+	for (const employee of employees) {
+		const source = employee.seniorityDate;
+		const parsed = parseIso(source);
+		if (!parsed || parsed.year === 0 || parsed.month !== window.month) continue;
+		const onIso = toIso(
+			window.year,
+			parsed.month,
+			clampDay(window.year, parsed.month, parsed.day),
+		);
+		const years = yearsOn(source, onIso);
+		if (years == null || !marks.has(years)) continue;
+		people.push({
+			associateOID: employee.associateOID,
+			displayName: employee.displayName,
+			email: employee.email,
+			milestoneType: "anniversary",
+			date: onIso,
+			years,
+		});
+	}
+	people.sort(
+		(a, b) =>
+			a.date.localeCompare(b.date) ||
+			a.displayName.localeCompare(b.displayName),
+	);
+	const ceo = findCeo(employees, ceoEmails[0] ?? DEFAULT_CEO_EMAIL);
+	const send = monthlySend(
+		template,
+		ceo?.displayName ?? "CEO",
+		uniqueEmails(ceoEmails),
+		people,
+		window,
+		{
+			month: window.monthName,
+			count: people.length,
+			employeeList: employeeListText(people, formatDate),
+			employeeName: people[0]?.displayName ?? "",
+			firstName: people[0] ? firstName(people[0].displayName) : "",
+			date: people[0] ? formatDate(people[0].date) : "",
+			years: people[0]?.years ?? "",
+			office: "",
+		},
+		`${template.id}:ceo:${window.sendDate}`,
+	);
+	return send ? [send] : [];
+}
+
+export function upcomingSends(
+	templates: EmailTemplate[],
+	employees: EmployeeRow[],
+	fromIso: string,
+	ceoEmail = process.env.PRIME_CEO_EMAIL?.trim() || DEFAULT_CEO_EMAIL,
+): UpcomingSend[] {
+	const ceoEmails = resolveCeoEmails(employees, ceoEmail);
+	const sends: UpcomingSend[] = [];
+	for (const template of templates) {
+		if (!template.enabled) continue;
+		if (template.kind === "employee_day_of") {
+			sends.push(...employeeDaySends(template, employees, fromIso));
+		} else if (template.kind === "manager_monthly") {
+			sends.push(...managerMonthSends(template, employees, fromIso));
+		} else if (template.kind === "bll_monthly") {
+			sends.push(...bllMonthSends(template, employees, fromIso));
+		} else if (template.kind === "location_monthly") {
+			sends.push(...locationMonthSends(template, employees, fromIso));
+		} else {
+			sends.push(...ceoMonthSends(template, employees, fromIso, ceoEmails));
+		}
+	}
+	return sends.sort((a, b) => {
+		const byDate = compareIso(a.sendDate, b.sendDate);
+		if (byDate !== 0) return byDate;
+		return a.recipientName.localeCompare(b.recipientName);
+	});
+}
+
+function skipIdentity(templateId: number, person: UpcomingPerson) {
+	return `${templateId}|${person.associateOID}|${person.milestoneType}|${person.date.slice(0, 10)}`;
+}
+
+function refreshMonthlySend(
+	send: UpcomingSend,
+	people: UpcomingPerson[],
+	template: EmailTemplate | undefined,
+): UpcomingSend {
+	const month = send.cohortMonth;
+	const summary = month
+		? `${people.length} milestone${people.length === 1 ? "" : "s"} in ${month}`
+		: send.summary;
+	if (!template || !month) {
+		return { ...send, employees: people, summary };
+	}
+	const values: Record<string, string | number | null | undefined> =
+		template.kind === "manager_monthly"
+			? {
+					managerName: send.recipientName,
+					month,
+					count: people.length,
+					employeeList: employeeListText(people, formatDate),
+				}
+			: template.kind === "bll_monthly"
+				? {
+						leaderName: send.recipientName,
+						month,
+						count: people.length,
+						employeeList: employeeListText(people, formatDate),
+					}
+				: {
+						month,
+						count: people.length,
+						employeeList: employeeListText(people, formatDate),
+					};
+	return {
+		...send,
+		employees: people,
+		summary,
+		...rendered(template, values),
+	};
+}
+
+export function applySendSkips(
+	sends: UpcomingSend[],
+	skips: SendSkipRef[],
+	templates: EmailTemplate[],
+): { sends: UpcomingSend[]; skipped: SkippedNote[] } {
+	const skippedKeys = new Set(
+		skips.map(
+			(skip) =>
+				`${skip.templateId}|${skip.associateOID}|${skip.milestoneType}|${skip.milestoneDate.slice(0, 10)}`,
+		),
+	);
+	const templatesById = new Map(
+		templates.map((template) => [template.id, template] as const),
+	);
+	const skipped: SkippedNote[] = [];
+	const next: UpcomingSend[] = [];
+	for (const send of sends) {
+		const kept: UpcomingPerson[] = [];
+		for (const person of send.employees) {
+			if (!skippedKeys.has(skipIdentity(send.templateId, person))) {
+				kept.push(person);
+				continue;
+			}
+			skipped.push({
+				templateId: send.templateId,
+				templateName: send.templateName,
+				kind: send.kind,
+				associateOID: person.associateOID,
+				displayName: person.displayName,
+				milestoneType: person.milestoneType,
+				milestoneDate: person.date.slice(0, 10),
+				sendDate: send.sendDate,
+				sendAt: send.sendAt,
+			});
+		}
+		if (!kept.length) continue;
+		if (kept.length === send.employees.length) {
+			next.push(send);
+			continue;
+		}
+		next.push(
+			send.kind === "employee_day_of"
+				? { ...send, employees: kept }
+				: refreshMonthlySend(send, kept, templatesById.get(send.templateId)),
+		);
+	}
+	skipped.sort(
+		(a, b) =>
+			compareIso(a.sendDate, b.sendDate) ||
+			a.displayName.localeCompare(b.displayName),
+	);
+	return { sends: next, skipped };
+}

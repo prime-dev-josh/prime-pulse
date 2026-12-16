@@ -1,13 +1,18 @@
 import { type BodyMedia, splitEmailBody } from "#/lib/email-body";
+import { formatInlineToEmailHtml, stripFormatTags } from "#/lib/email-format";
 import { PRIME_AE_LOGO_WHITE_SRC } from "#/lib/email-logo";
 
 const ORANGE = "#F15D2C";
 const INDIGO = "#243D8A";
-const INK = "#231B4B";
+export const EMAIL_INK = "#231B4B";
+export const EMAIL_FONT = "Archivo, Arial, Helvetica, sans-serif";
+export const EMAIL_BODY_SIZE_PX = 15;
+export const EMAIL_BODY_LINE_HEIGHT = 1.6;
+const INK = EMAIL_INK;
 const MUTED = "#5b5f73";
 const RULE = "#e7e7ee";
 const SOFT = "#f6f6f9";
-const FONT = "Archivo, Arial, Helvetica, sans-serif";
+const FONT = EMAIL_FONT;
 const TAGLINE = "We Make Everything Around Us Better.";
 const SITE = "www.primeeng.com";
 const LIST_LINE = /^•\s+(.+?)\s+[—–-]\s+(birthday|anniversary)\s+(.+)$/i;
@@ -29,7 +34,15 @@ export function renderEmailPreviewHtml({
 	const logo =
 		PRIME_AE_LOGO_WHITE_SRC ||
 		`${origin.replace(/\/$/, "")}/prime-ae-logo-white.png`;
-	return `<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
+	return `<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(heading)}</title>
+<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
+</head>
+<body style="margin:0;padding:0;background:#eef0f6">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef0f6" style="margin:0;padding:0;width:100%;background:#eef0f6;border-collapse:collapse">
   <tr><td align="center" valign="top" bgcolor="#eef0f6" style="margin:0;padding:24px 12px;background:#eef0f6">
     <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:640px;background:#ffffff;border-collapse:collapse">
@@ -50,6 +63,8 @@ export function renderEmailPreviewHtml({
     </table>
   </td></tr>
 </table>
+</body>
+</html>
 `;
 }
 
@@ -59,11 +74,11 @@ function renderBodyHtml(body: string, media: BodyMedia[]) {
 	for (const block of blocks) {
 		if (block.type === "text") {
 			for (const paragraph of paragraphs(block.value)) {
-				const list = parseEmployeeList(paragraph);
+				const list = parseEmployeeList(stripFormatTags(paragraph));
 				parts.push(
 					list
 						? renderEmployeeTable(list.rows, list.title)
-						: `<p style="margin:0 0 14px;font:15px/1.6 ${FONT};color:${INK}">${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`,
+						: `<p style="margin:0 0 14px;font:${EMAIL_BODY_SIZE_PX}px/${EMAIL_BODY_LINE_HEIGHT} ${FONT};color:${INK}">${formatInlineToEmailHtml(paragraph)}</p>`,
 				);
 			}
 			continue;

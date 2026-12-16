@@ -6,8 +6,8 @@ import {
 } from "#/lib/email-tracking";
 import type { EmployeeRow } from "#/lib/types";
 import { sql, sqlPool } from "#/server/azureSql";
+import { type OutboundEmail, publishEmail } from "#/server/graphMail";
 import { ensurePrimepulseSchema } from "#/server/primepulse";
-import { publishEmail, type ServiceBusEmail } from "#/server/serviceBus";
 
 export type TrackedSendInput = {
 	subject: string;
@@ -63,7 +63,8 @@ async function headerValue(name: string) {
 export async function resolveTrackingOrigin() {
 	const configured = trackingOrigin();
 	if (configured) return configured;
-	const host = (await headerValue("x-forwarded-host")) || (await headerValue("host"));
+	const host =
+		(await headerValue("x-forwarded-host")) || (await headerValue("host"));
 	if (!host || /[\s/]/.test(host)) return "";
 	const forwarded = await headerValue("x-forwarded-proto");
 	const proto =
@@ -76,9 +77,9 @@ export async function resolveTrackingOrigin() {
 }
 
 /**
- * One Service Bus message per To address so each person has their own pixel.
+ * One Graph send per To address so each person has their own pixel.
  * CC is copied onto each copy. Callers only pass multiple To addresses when CC is empty.
- * With no origin at all, the original message is published with no tracking row.
+ * With no origin at all, the original message is sent with no tracking row.
  */
 export async function publishTrackedEmails(input: TrackedSendInput) {
 	const recipients = uniqueEmails(input.recipients);
@@ -117,7 +118,7 @@ export async function publishTrackedEmails(input: TrackedSendInput) {
 			VALUES (@token, @templateId, @oid, @email, @name, @subject)
 		`);
 		const sendId = Number(inserted.recordset?.[0]?.id ?? 0);
-		const message: ServiceBusEmail = {
+		const message: OutboundEmail = {
 			Subject: input.subject,
 			Body: instrumentEmailHtml(input.html, origin, token),
 			Recipients: [recipient],

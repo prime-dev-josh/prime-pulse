@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as EmpTreeRouteImport } from './routes/emp-tree'
 import { Route as TemplatesRouteImport } from './routes/templates'
 import { Route as TCTokenRouteImport } from './routes/t/c/$token'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CalendarRoute = CalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmpTreeRoute = EmpTreeRouteImport.update({
@@ -50,6 +56,7 @@ const TOTokenRoute = TOTokenRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/calendar': typeof CalendarRoute
   '/emp-tree': typeof EmpTreeRoute
   '/templates': typeof TemplatesRoute
   '/t/c/$token': typeof TCTokenRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/calendar': typeof CalendarRoute
   '/emp-tree': typeof EmpTreeRoute
   '/templates': typeof TemplatesRoute
   '/t/c/$token': typeof TCTokenRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/calendar': typeof CalendarRoute
   '/emp-tree': typeof EmpTreeRoute
   '/templates': typeof TemplatesRoute
   '/t/c/$token': typeof TCTokenRoute
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/analytics'
+    | '/calendar'
     | '/emp-tree'
     | '/templates'
     | '/t/c/$token'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/analytics'
+    | '/calendar'
     | '/emp-tree'
     | '/templates'
     | '/t/c/$token'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/analytics'
+    | '/calendar'
     | '/emp-tree'
     | '/templates'
     | '/t/c/$token'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
+  CalendarRoute: typeof CalendarRoute
   EmpTreeRoute: typeof EmpTreeRoute
   TemplatesRoute: typeof TemplatesRoute
   TCTokenRoute: typeof TCTokenRoute
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof AnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/calendar': {
+      id: '/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof CalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/emp-tree': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
+  CalendarRoute: CalendarRoute,
   EmpTreeRoute: EmpTreeRoute,
   TemplatesRoute: TemplatesRoute,
   TCTokenRoute: TCTokenRoute,

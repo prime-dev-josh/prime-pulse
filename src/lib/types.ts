@@ -29,6 +29,51 @@ export type EmployeeRow = {
 	officeState: string | null;
 };
 
+export type UpcomingPerson = {
+	associateOID: string;
+	displayName: string;
+	email: string | null;
+	milestoneType: MilestoneType;
+	date: string;
+	years: number | null;
+};
+
+export type UpcomingSend = {
+	id: string;
+	templateId: number;
+	templateName: string;
+	kind: TemplateKind;
+	sendDate: string;
+	sendAt: string;
+	recipientName: string;
+	recipientEmails: string[];
+	summary: string;
+	subjectPreview: string;
+	bodyPreview: string;
+	emailMedia: BodyMedia[];
+	employees: UpcomingPerson[];
+	cohortMonth?: string;
+};
+
+export type SkippedNote = {
+	templateId: number;
+	templateName: string;
+	kind: TemplateKind;
+	associateOID: string;
+	displayName: string;
+	milestoneType: MilestoneType;
+	milestoneDate: string;
+	sendDate: string;
+	sendAt: string;
+};
+
+export type UpcomingBoard = {
+	sends: UpcomingSend[];
+	skipped: SkippedNote[];
+	templatesOn: number;
+	today: string;
+};
+
 export type EmailTemplate = {
 	id: number;
 	name: string;

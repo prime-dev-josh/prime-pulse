@@ -5,6 +5,7 @@ import { cn } from "#/lib/utils";
 
 const NAV = [
 	{ to: "/templates", label: "Templates" },
+	{ to: "/calendar", label: "Calendar" },
 	{ to: "/analytics", label: "Engagement" },
 ] as const;
 
@@ -33,10 +34,7 @@ export function AppShell({
 						/>
 						<p className="text-sm font-bold tracking-wide">Prime Pulse</p>
 					</div>
-					<nav
-						className="flex items-center gap-1"
-						aria-label="Prime Pulse"
-					>
+					<nav className="flex items-center gap-1" aria-label="Prime Pulse">
 						{NAV.map((item) => (
 							<Link
 								key={item.to}

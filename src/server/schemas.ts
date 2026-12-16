@@ -97,6 +97,16 @@ export const sendTestSchema = z.object({
 		.default([]),
 });
 
+export const sendSkipSchema = z.object({
+	templateId: z.number().int().positive(),
+	associateOID: z.string().trim().min(1).max(128),
+	milestoneType: z.enum(["birthday", "anniversary"]),
+	milestoneDate: z
+		.string()
+		.trim()
+		.regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a milestone date"),
+});
+
 export const setTemplateEnabledSchema = z.object({
 	id: z.number().int().positive(),
 	enabled: z.boolean(),

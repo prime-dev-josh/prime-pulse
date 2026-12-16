@@ -132,12 +132,32 @@ function daysInMonth(year: number, month: number) {
 	return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function clampDay(year: number, month: number, day: number) {
+export function clampDay(year: number, month: number, day: number) {
 	return Math.min(day, daysInMonth(year, month));
 }
 
 export function compareIso(a: string, b: string) {
 	return a.localeCompare(b);
+}
+
+export function nextMonthDay(
+	month: number,
+	day: number,
+	fromIso: string,
+): string | null {
+	const from = parseIso(fromIso);
+	if (!from) return null;
+	for (let year = from.year; year <= from.year + 1; year += 1) {
+		if (month === 2 && day === 29 && daysInMonth(year, 2) < 29) {
+			const candidate = toIso(year, 2, 28);
+			if (compareIso(candidate, fromIso) >= 0) return candidate;
+			continue;
+		}
+		if (day > daysInMonth(year, month)) continue;
+		const candidate = toIso(year, month, day);
+		if (compareIso(candidate, fromIso) >= 0) return candidate;
+	}
+	return null;
 }
 
 export function addDays(iso: string, days: number) {
@@ -164,7 +184,7 @@ export function yearsOn(sourceIso: string | null, onIso: string) {
 	) {
 		years -= 1;
 	}
-	return years < 0 ? null : years;
+	return years < 1 ? null : years;
 }
 
 export function monthLabel(year: number, month: number) {
@@ -321,6 +341,7 @@ function monthMarksForPeople(
 		);
 		const years =
 			milestoneType === "anniversary" ? yearsOn(source, date) : null;
+		if (milestoneType === "anniversary" && years == null) continue;
 		people.push({
 			displayName: employee.displayName,
 			date,
@@ -412,6 +433,7 @@ export function locationMonthMarks(
 		);
 		const years =
 			milestoneType === "anniversary" ? yearsOn(source, date) : null;
+		if (milestoneType === "anniversary" && years == null) continue;
 		const group = locationGroupLabel(employee);
 		const people = groups.get(group) ?? [];
 		people.push({
