@@ -55,7 +55,7 @@ export function AppShell({
 					</div>
 				</div>
 			</header>
-			<div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden px-4 py-6 sm:px-6">
+			<div className="mx-auto flex min-h-0 w-full max-w-screen-2xl flex-1 flex-col overflow-hidden px-4 py-6 sm:px-6">
 				<div className="mb-6 shrink-0">
 					<h1 className="text-2xl font-semibold tracking-tight text-[var(--prime-page-fg)]">
 						{heading}

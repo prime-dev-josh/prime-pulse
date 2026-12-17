@@ -14,12 +14,102 @@ export type EngagementSend = {
 export type EngagementReport = {
 	from: string;
 	to: string;
+	templateName?: string;
 	recipients: number;
 	openRate: number;
 	totalOpens: number;
 	daily: EngagementDaily[];
 	sends: EngagementSend[];
 };
+
+export type TemplateEngagement = {
+	templateName: string;
+	recipients: number;
+	opened: number;
+	openRate: number;
+	totalOpens: number;
+};
+
+export function templateLabel(name: string) {
+	const trimmed = name.trim();
+	return trimmed || "—";
+}
+
+function templateEngagement(
+	templateName: string,
+	group?: { recipients: number; opened: number; totalOpens: number },
+): TemplateEngagement {
+	const recipients = group?.recipients ?? 0;
+	const opened = group?.opened ?? 0;
+	return {
+		templateName,
+		recipients,
+		opened,
+		totalOpens: group?.totalOpens ?? 0,
+		openRate: recipients ? opened / recipients : 0,
+	};
+}
+
+export function summarizeByTemplate(
+	sends: EngagementSend[],
+	catalog: string[] = [],
+): TemplateEngagement[] {
+	const groups = new Map<
+		string,
+		{ recipients: number; opened: number; totalOpens: number }
+	>();
+	for (const send of sends) {
+		const templateName = templateLabel(send.templateName);
+		const group = groups.get(templateName) ?? {
+			recipients: 0,
+			opened: 0,
+			totalOpens: 0,
+		};
+		group.recipients += 1;
+		if (send.opens > 0) group.opened += 1;
+		group.totalOpens += send.opens;
+		groups.set(templateName, group);
+	}
+	const seen = new Set<string>();
+	const rows: TemplateEngagement[] = [];
+	for (const name of catalog) {
+		const templateName = templateLabel(name);
+		if (seen.has(templateName)) continue;
+		seen.add(templateName);
+		rows.push(templateEngagement(templateName, groups.get(templateName)));
+	}
+	const extras = [...groups.keys()]
+		.filter((templateName) => !seen.has(templateName))
+		.sort((left, right) => left.localeCompare(right));
+	for (const templateName of extras) {
+		rows.push(templateEngagement(templateName, groups.get(templateName)));
+	}
+	return rows;
+}
+
+export function engagementForTemplate(
+	report: EngagementReport,
+	dailyByTemplate: Array<{ date: string; templateName: string; opens: number }>,
+	templateName: string | null,
+): EngagementReport {
+	if (!templateName) return { ...report, templateName: undefined };
+	const sends = report.sends.filter(
+		(send) => templateLabel(send.templateName) === templateName,
+	);
+	const recipients = sends.length;
+	const opened = sends.filter((send) => send.opens > 0).length;
+	return {
+		...report,
+		templateName,
+		recipients,
+		openRate: recipients ? opened / recipients : 0,
+		totalOpens: sends.reduce((sum, send) => sum + send.opens, 0),
+		daily: dailyByTemplate
+			.filter((point) => templateLabel(point.templateName) === templateName)
+			.map((point) => ({ date: point.date, opens: point.opens })),
+		sends,
+	};
+}
 
 const MAX_DAYS = 400;
 export const TABLE_ROWS_PER_PAGE = 12;

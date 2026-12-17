@@ -1,19 +1,23 @@
 export const BODY_FONT_SIZES = [12, 14, 15, 18, 22, 28] as const;
 
 export const BODY_TEXT_COLORS = [
-	{ label: "Navy", value: "#231b4b" },
-	{ label: "Indigo", value: "#243d8a" },
-	{ label: "Orange", value: "#f15d2c" },
-	{ label: "Jade", value: "#00ad72" },
-	{ label: "Red", value: "#d13438" },
-	{ label: "Muted", value: "#5b5f73" },
+	{ label: "Navy", value: "#231b4b", swatch: "var(--brand-dark)" },
+	{ label: "Indigo", value: "#24338a", swatch: "var(--brand-indigo)" },
+	{ label: "Orange", value: "#f15d2a", swatch: "var(--brand-orange)" },
+	{
+		label: "Orange dark",
+		value: "#ce451d",
+		swatch: "var(--brand-orange-dark)",
+	},
+	{ label: "Jade", value: "#00ad72", swatch: "var(--brand-jade)" },
+	{ label: "Red", value: "#d13438", swatch: "var(--brand-red)" },
 ] as const;
 
 const MIN_SIZE = 10;
 const MAX_SIZE = 48;
 const FORMAT_OPEN = /^<(b|i|u|strong|em|span)(\s+[^<>]*?)?\s*>/i;
 const FORMAT_CLOSE = /^<\/(b|i|u|strong|em|span)\s*>/i;
-const ENTITY = /^&(amp|lt|gt|quot|#39|#x27);/i;
+const ENTITY = /^&(amp|lt|gt|quot|nbsp|#39|#x27|#160);/i;
 
 export type FormatMarks = {
 	bold?: boolean;
@@ -28,8 +32,12 @@ type FormatToken =
 	| { type: "open"; tag: "b" | "i" | "u" | "span"; marks: FormatMarks }
 	| { type: "close"; tag: "b" | "i" | "u" | "span" };
 
+export function unwrapNbsp(value: string) {
+	return value.replaceAll("\u00a0", " ");
+}
+
 export function escapeHtml(value: string) {
-	return value
+	return unwrapNbsp(value)
 		.replaceAll("&", "&amp;")
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
@@ -341,7 +349,7 @@ function isFormatTag(tag: string) {
 
 function sanitizeNode(node: Node): Node | null {
 	if (node.nodeType === Node.TEXT_NODE) {
-		return document.createTextNode(node.textContent ?? "");
+		return document.createTextNode(unwrapNbsp(node.textContent ?? ""));
 	}
 	if (node.nodeType !== Node.ELEMENT_NODE) return null;
 	const el = node as HTMLElement;
@@ -396,7 +404,8 @@ function appendPlain(root: HTMLElement, value: string) {
 	const lines = value.split("\n");
 	for (let index = 0; index < lines.length; index += 1) {
 		if (index > 0) root.appendChild(document.createElement("br"));
-		if (lines[index]) root.appendChild(document.createTextNode(lines[index]));
+		if (lines[index])
+			root.appendChild(document.createTextNode(unwrapNbsp(lines[index])));
 	}
 }
 
@@ -413,6 +422,9 @@ function decodeEntity(value: string) {
 		case "&#39;":
 		case "&#x27;":
 			return "'";
+		case "&nbsp;":
+		case "&#160;":
+			return " ";
 		default:
 			return value;
 	}

@@ -44,6 +44,7 @@ import {
 	pruneBodyMedia,
 	readBodyImageFile,
 } from "#/lib/email-body";
+import { emailPreviewSrcDoc } from "#/lib/email-preview";
 import {
 	DEFAULT_CEO_EMAIL,
 	isEmailAddress,
@@ -666,7 +667,7 @@ export function TemplatesScreen() {
 				},
 			}),
 		onSuccess: () => {
-			toastAction("Test sent.");
+			toastAction("Test queued.");
 			setTestDraft(null);
 		},
 		onError: (error) => {
@@ -1004,8 +1005,8 @@ export function TemplatesScreen() {
 							if (canSave && !save.isPending) save.mutate();
 						}}
 					>
-						<div className="grid min-h-0 flex-1 lg:grid-cols-2">
-							<div className="min-h-0 space-y-4 overflow-auto p-5">
+						<div className="grid min-h-0 min-w-0 flex-1 lg:grid-cols-2">
+							<div className="min-h-0 min-w-0 space-y-4 overflow-auto p-5">
 								<div className="space-y-1">
 									<Label htmlFor="template-name" className="sr-only">
 										Name
@@ -1291,8 +1292,8 @@ export function TemplatesScreen() {
 						<DialogHeader>
 							<DialogTitle>Send Test Email</DialogTitle>
 							<DialogDescription>
-								This is the message Microsoft Graph will send. Nothing is sent
-								until you confirm.
+								This is the message that will be queued. Nothing is queued until
+								you confirm.
 								{isCeoKind(testDraft.kind) || isLocationKind(testDraft.kind)
 									? " This template has no CC in production."
 									: " CC uses the same hierarchy as production."}
@@ -1380,7 +1381,7 @@ export function TemplatesScreen() {
 										<iframe
 											title="Email body"
 											sandbox="allow-same-origin"
-											srcDoc={testMessage.data.Body}
+											srcDoc={emailPreviewSrcDoc(testMessage.data.Body)}
 											className="h-72 w-full border border-border bg-[#eef0f6]"
 										/>
 									) : testMessage.isError ? (

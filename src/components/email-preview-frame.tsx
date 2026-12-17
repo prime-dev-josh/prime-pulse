@@ -1,7 +1,10 @@
 import { Mail } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import type { BodyMedia } from "#/lib/email-body";
-import { renderEmailPreviewHtml } from "#/lib/email-preview";
+import {
+	emailPreviewSrcDoc,
+	renderEmailPreviewHtml,
+} from "#/lib/email-preview";
 import { cn } from "#/lib/utils";
 
 export function EmailPreviewFrame({
@@ -38,7 +41,7 @@ export function EmailPreviewFrame({
 	return (
 		<aside
 			className={cn(
-				"flex min-h-0 flex-col overflow-hidden border-t border-border bg-muted lg:border-t-0 lg:border-l",
+				"flex min-h-0 min-w-0 flex-col overflow-hidden border-t border-border bg-muted lg:border-t-0 lg:border-l",
 				className,
 			)}
 		>
@@ -66,8 +69,8 @@ export function EmailPreviewFrame({
 			<iframe
 				title="Email preview"
 				sandbox="allow-same-origin"
-				srcDoc={html}
-				className="min-h-[520px] w-full flex-1 border-0 bg-[#eef0f6] lg:min-h-0"
+				srcDoc={emailPreviewSrcDoc(html)}
+				className="min-h-[520px] w-full min-w-0 flex-1 border-0 bg-[#eef0f6] lg:min-h-0"
 			/>
 		</aside>
 	);

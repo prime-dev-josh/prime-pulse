@@ -1,14 +1,14 @@
 /**
  * Due-mail job for the next team to schedule.
  *
- * Dry-run (default): print how many notes are due. Nothing is sent.
+ * Dry-run (default): print how many notes are due. Nothing is queued.
  *   npm run send-due
  *
- * Publish: send each due note through Microsoft Graph, then record SendSkip.
+ * Publish: queue each due note on Service Bus, then record SendSkip.
  *   npm run send-due -- --publish
  *
  * Run every 15 minutes (or more often) where this process can reach Azure SQL
- * and Microsoft Graph. Every kind sends at its template sendAt (Eastern).
+ * and Service Bus. Every kind sends at its template sendAt (Eastern).
  * SendSkip must not already have a row for that recipient/day.
  * The App Service web app is not the scheduler.
  */
@@ -76,7 +76,7 @@ for (const message of plan.messages) {
 			people: employees,
 		});
 		await recordSendSkip(message.skip);
-		console.log(`sent ${message.kind} ${label}`);
+		console.log(`queued ${message.kind} ${label}`);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : "send failed";
 		failed.push(`${label}: ${reason}`);
@@ -90,7 +90,7 @@ console.log(
 			mode: "publish",
 			today: plan.today,
 			timeEt: plan.time,
-			sent: plan.messages.length - failed.length,
+			queued: plan.messages.length - failed.length,
 			failed: failed.length,
 		},
 		null,

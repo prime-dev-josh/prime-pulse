@@ -6,8 +6,8 @@ import {
 } from "#/lib/email-tracking";
 import type { EmployeeRow } from "#/lib/types";
 import { sql, sqlPool } from "#/server/azureSql";
-import { type OutboundEmail, publishEmail } from "#/server/graphMail";
 import { ensurePrimepulseSchema } from "#/server/primepulse";
+import { publishEmail, type ServiceBusEmail } from "#/server/serviceBus";
 
 export type TrackedSendInput = {
 	subject: string;
@@ -77,9 +77,9 @@ export async function resolveTrackingOrigin() {
 }
 
 /**
- * One Graph send per To address so each person has their own pixel.
+ * One Service Bus message per To address so each person has their own pixel.
  * CC is copied onto each copy. Callers only pass multiple To addresses when CC is empty.
- * With no origin at all, the original message is sent with no tracking row.
+ * With no origin at all, the original message is published with no tracking row.
  */
 export async function publishTrackedEmails(input: TrackedSendInput) {
 	const recipients = uniqueEmails(input.recipients);
@@ -118,7 +118,7 @@ export async function publishTrackedEmails(input: TrackedSendInput) {
 			VALUES (@token, @templateId, @oid, @email, @name, @subject)
 		`);
 		const sendId = Number(inserted.recordset?.[0]?.id ?? 0);
-		const message: OutboundEmail = {
+		const message: ServiceBusEmail = {
 			Subject: input.subject,
 			Body: instrumentEmailHtml(input.html, origin, token),
 			Recipients: [recipient],
@@ -188,6 +188,12 @@ export type EmailAnalytics = {
 	totalOpens: number;
 	totalClicks: number;
 	daily: Array<{ date: string; opens: number; clicks: number }>;
+	dailyByTemplate: Array<{
+		date: string;
+		templateName: string;
+		opens: number;
+		clicks: number;
+	}>;
 	sends: Array<{
 		id: number;
 		recipientName: string;
@@ -240,16 +246,31 @@ export async function listEmailAnalytics(
 		${window}
 		SELECT
 			CONVERT(varchar(10), CAST((e.at AT TIME ZONE 'UTC') AT TIME ZONE 'Eastern Standard Time' AS date), 23) AS day,
+			ISNULL(MAX(t.[name]), N'') AS templateName,
 			SUM(CASE WHEN e.kind = N'open' THEN 1 ELSE 0 END) AS opens,
 			SUM(CASE WHEN e.kind = N'click' THEN 1 ELSE 0 END) AS clicks
 		FROM [primepulse].[EmailEvent] e
 		INNER JOIN [primepulse].[EmailSend] s ON s.id = e.sendId
+		LEFT JOIN [primepulse].[EmailTemplate] t ON t.id = s.templateId
 		WHERE s.queuedAt >= @start AND s.queuedAt < @end
-		GROUP BY CAST((e.at AT TIME ZONE 'UTC') AT TIME ZONE 'Eastern Standard Time' AS date)
-		ORDER BY day;
+		GROUP BY CAST((e.at AT TIME ZONE 'UTC') AT TIME ZONE 'Eastern Standard Time' AS date), s.templateId
+		ORDER BY day, templateName;
 	`);
 	const sendRows = sendsResult.recordset ?? [];
 	const dayRows = daysResult.recordset ?? [];
+	const dailyByTemplate = dayRows.map((row) => ({
+		date: String(row.day ?? ""),
+		templateName: String(row.templateName ?? ""),
+		opens: Number(row.opens ?? 0),
+		clicks: Number(row.clicks ?? 0),
+	}));
+	const dailyTotals = new Map<string, { opens: number; clicks: number }>();
+	for (const point of dailyByTemplate) {
+		const current = dailyTotals.get(point.date) ?? { opens: 0, clicks: 0 };
+		current.opens += point.opens;
+		current.clicks += point.clicks;
+		dailyTotals.set(point.date, current);
+	}
 	const sends = sendRows.map((row) => ({
 		id: Number(row.id),
 		recipientName: String(row.recipientName ?? row.recipientEmail ?? ""),
@@ -276,11 +297,10 @@ export async function listEmailAnalytics(
 		clickThrough: opened ? clicked / opened : 0,
 		totalOpens,
 		totalClicks,
-		daily: dayRows.map((row) => ({
-			date: String(row.day ?? ""),
-			opens: Number(row.opens ?? 0),
-			clicks: Number(row.clicks ?? 0),
-		})),
+		daily: [...dailyTotals.entries()]
+			.sort(([left], [right]) => left.localeCompare(right))
+			.map(([date, counts]) => ({ date, ...counts })),
+		dailyByTemplate,
 		sends,
 	};
 }

@@ -4,6 +4,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useImperativeHandle,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -25,6 +26,7 @@ import {
 	paintFormattedHtml,
 	parseFontSize,
 	sanitizePastedHtml,
+	unwrapNbsp,
 	wrapWithMarks,
 } from "#/lib/email-format";
 import {
@@ -108,17 +110,23 @@ export const EmailBodyEditor = forwardRef<
 				);
 			}
 		}
+		replaceNbspInPlace(root);
 	}
 
 	// media is read from mediaRef so a later file attach does not rebuild the editor.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: paint reads mediaRef and should not rerun on each render
 	useEffect(() => {
 		if (value === emittedRef.current && rootRef.current?.childNodes.length) {
+			replaceNbspInPlace(rootRef.current);
 			return;
 		}
 		emittedRef.current = value;
 		paint(value);
 	}, [value]);
+
+	useLayoutEffect(() => {
+		if (rootRef.current) replaceNbspInPlace(rootRef.current);
+	});
 
 	useEffect(() => {
 		function syncMarks() {
@@ -192,96 +200,101 @@ export const EmailBodyEditor = forwardRef<
 				role="toolbar"
 				aria-label="Text formatting"
 				aria-controls={id}
-				className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/60 px-2 py-1.5"
+				className="border-b border-border bg-muted/60 px-2 py-1.5"
 				onMouseDown={(event) => {
 					event.preventDefault();
 					saveRange(rootRef.current, savedRange);
 				}}
 			>
-				<FormatToggle
-					label="Bold"
-					active={marks.bold}
-					onClick={() => runFormat(() => document.execCommand("bold"))}
-				>
-					<Bold />
-				</FormatToggle>
-				<FormatToggle
-					label="Italic"
-					active={marks.italic}
-					onClick={() => runFormat(() => document.execCommand("italic"))}
-				>
-					<Italic />
-				</FormatToggle>
-				<FormatToggle
-					label="Underline"
-					active={marks.underline}
-					onClick={() => runFormat(() => document.execCommand("underline"))}
-				>
-					<Underline />
-				</FormatToggle>
-				<span className="mx-1 h-5 w-px bg-border" aria-hidden />
-				{BODY_FONT_SIZES.map((size) => (
+				<div className="flex flex-wrap items-center gap-1">
 					<FormatToggle
-						key={size}
-						label={`${size} pixel text`}
-						active={marks.size === size}
-						onClick={() =>
-							runFormat(() => applyFontSize(rootRef.current, size))
-						}
+						label="Bold"
+						active={marks.bold}
+						onClick={() => runFormat(() => document.execCommand("bold"))}
 					>
-						{size}
+						<Bold />
 					</FormatToggle>
-				))}
-				<span className="mx-1 h-5 w-px bg-border" aria-hidden />
-				{BODY_TEXT_COLORS.map((swatch) => (
-					<button
-						key={swatch.value}
-						type="button"
-						title={swatch.label}
-						aria-label={swatch.label}
-						aria-pressed={marks.color === swatch.value}
-						className={cn(
-							"h-6 w-6 rounded-full border border-black/10 shadow-sm",
-							marks.color === swatch.value
-								? "ring-2 ring-ring ring-offset-1 ring-offset-background"
-								: "hover:scale-105",
-						)}
-						style={{ background: swatch.value }}
-						onClick={() =>
-							runFormat(() =>
-								document.execCommand("foreColor", false, swatch.value),
-							)
-						}
-					/>
-				))}
-				<label
-					className="relative ml-1 h-6 w-6 overflow-hidden rounded-full border border-dashed border-input shadow-sm"
-					title="Custom color"
-				>
-					<span className="sr-only">Custom color</span>
-					<input
-						type="color"
-						value={marks.color || "#231b4b"}
-						aria-label="Custom color"
-						className="absolute inset-0 cursor-pointer opacity-0"
-						onMouseDown={(event) => {
-							event.stopPropagation();
-							saveRange(rootRef.current, savedRange);
-						}}
-						onChange={(event) => {
-							const color = normalizeColor(event.target.value);
-							if (!color) return;
-							runFormat(() => document.execCommand("foreColor", false, color));
-						}}
-					/>
-					<span
-						className="pointer-events-none block h-full w-full rounded-full"
-						style={{
-							background:
-								"conic-gradient(#f15d2c, #243d8a, #00ad72, #d13438, #f15d2c)",
-						}}
-					/>
-				</label>
+					<FormatToggle
+						label="Italic"
+						active={marks.italic}
+						onClick={() => runFormat(() => document.execCommand("italic"))}
+					>
+						<Italic />
+					</FormatToggle>
+					<FormatToggle
+						label="Underline"
+						active={marks.underline}
+						onClick={() => runFormat(() => document.execCommand("underline"))}
+					>
+						<Underline />
+					</FormatToggle>
+					<span className="mx-1 h-5 w-px bg-border" aria-hidden />
+					{BODY_FONT_SIZES.map((size) => (
+						<FormatToggle
+							key={size}
+							label={`${size} pixel text`}
+							active={marks.size === size}
+							onClick={() =>
+								runFormat(() => applyFontSize(rootRef.current, size))
+							}
+						>
+							{size}
+						</FormatToggle>
+					))}
+				</div>
+				<div className="mt-1.5 flex items-center gap-1.5">
+					{BODY_TEXT_COLORS.map((swatch) => (
+						<button
+							key={swatch.value}
+							type="button"
+							title={swatch.label}
+							aria-label={swatch.label}
+							aria-pressed={marks.color === swatch.value}
+							className={cn(
+								"h-6 w-6 shrink-0 rounded-full border border-black/10 shadow-sm",
+								marks.color === swatch.value
+									? "ring-2 ring-ring ring-offset-1 ring-offset-background"
+									: "hover:scale-105",
+							)}
+							style={{ background: swatch.swatch }}
+							onClick={() =>
+								runFormat(() =>
+									document.execCommand("foreColor", false, swatch.value),
+								)
+							}
+						/>
+					))}
+					<label
+						className="relative h-6 w-6 shrink-0 overflow-hidden rounded-full border border-dashed border-input shadow-sm"
+						title="Custom color"
+					>
+						<span className="sr-only">Custom color</span>
+						<input
+							type="color"
+							value={marks.color || "#231b4b"}
+							aria-label="Custom color"
+							className="absolute inset-0 cursor-pointer opacity-0"
+							onMouseDown={(event) => {
+								event.stopPropagation();
+								saveRange(rootRef.current, savedRange);
+							}}
+							onChange={(event) => {
+								const color = normalizeColor(event.target.value);
+								if (!color) return;
+								runFormat(() =>
+									document.execCommand("foreColor", false, color),
+								);
+							}}
+						/>
+						<span
+							className="pointer-events-none block h-full w-full rounded-full"
+							style={{
+								background:
+									"conic-gradient(var(--brand-orange), var(--brand-indigo), var(--brand-jade), var(--brand-red), var(--brand-orange))",
+							}}
+						/>
+					</label>
+				</div>
 			</div>
 			{/* biome-ignore lint/a11y/useSemanticElements: contenteditable is required so GIFs can play and be resized inline */}
 			<div
@@ -294,8 +307,8 @@ export const EmailBodyEditor = forwardRef<
 				contentEditable
 				suppressContentEditableWarning
 				className={cn(
-					"min-h-48 w-full overflow-auto bg-card px-3 py-2 outline-none",
-					"whitespace-pre-wrap",
+					"min-h-48 min-w-0 w-full overflow-x-hidden overflow-y-auto bg-card px-3 py-2 outline-none",
+					"whitespace-pre-wrap break-words",
 				)}
 				style={{
 					fontFamily: EMAIL_FONT,
@@ -306,6 +319,7 @@ export const EmailBodyEditor = forwardRef<
 				onInput={() => {
 					const root = rootRef.current;
 					if (!root) return;
+					replaceNbspInPlace(root);
 					emit(serializeEditor(root));
 				}}
 				onPaste={(event) => {
@@ -524,7 +538,7 @@ function createImageNode({
 	wrap.dataset.alt = alt;
 	wrap.dataset.width = String(width);
 	wrap.contentEditable = "false";
-	wrap.className = "relative my-2 block max-w-full select-none";
+	wrap.className = "relative my-2 mx-auto block w-fit max-w-full select-none";
 
 	const img = document.createElement("img");
 	img.src = displaySrc;
@@ -633,6 +647,17 @@ function placeCaretAfter(root: HTMLElement, node: Node) {
 	selection.removeAllRanges();
 	selection.addRange(range);
 	root.focus();
+}
+
+function replaceNbspInPlace(root: HTMLElement) {
+	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	while (walker.nextNode()) {
+		const node = walker.currentNode;
+		if (!(node instanceof Text)) continue;
+		if (node.parentElement?.closest("[data-body-image]")) continue;
+		const next = unwrapNbsp(node.data);
+		if (next !== node.data) node.data = next;
+	}
 }
 
 function serializeEditor(root: HTMLElement) {

@@ -17,6 +17,19 @@ const TAGLINE = "We Make Everything Around Us Better.";
 const SITE = "www.primeeng.com";
 const LIST_LINE = /^•\s+(.+?)\s+[—–-]\s+(birthday|anniversary)\s+(.+)$/i;
 
+/** srcDoc needs a doctype so the 640px card is honored. The queued body stays a fragment for the worker wrapper. */
+export function emailPreviewSrcDoc(fragment: string) {
+	return `<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
+</head>
+<body style="margin:0;padding:0;background:#eef0f6">${fragment}</body>
+</html>`;
+}
+
 export function renderEmailPreviewHtml({
 	subject,
 	body,
@@ -34,22 +47,14 @@ export function renderEmailPreviewHtml({
 	const logo =
 		PRIME_AE_LOGO_WHITE_SRC ||
 		`${origin.replace(/\/$/, "")}/prime-ae-logo-white.png`;
-	return `<!DOCTYPE html>
-<html>
-<head>
-<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(heading)}</title>
-<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
-</head>
-<body style="margin:0;padding:0;background:#eef0f6">
+	return `<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef0f6" style="margin:0;padding:0;width:100%;background:#eef0f6;border-collapse:collapse">
   <tr><td align="center" valign="top" bgcolor="#eef0f6" style="margin:0;padding:24px 12px;background:#eef0f6">
-    <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:640px;background:#ffffff;border-collapse:collapse">
+    <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:640px;max-width:100%;background:#ffffff;border-collapse:collapse;table-layout:fixed">
       <tr><td bgcolor="${ORANGE}" style="background:${ORANGE};padding:14px 28px">
         <img src="${logo}" width="150" height="84" alt="PRIME AE" style="display:block;border:0;outline:none;text-decoration:none;width:150px;height:auto">
       </td></tr>
-      <tr><td style="padding:28px 28px 8px">
+      <tr><td style="padding:28px 28px 8px;word-break:break-word">
         <h1 style="margin:0 0 18px;font:800 24px/1.25 ${FONT};color:${INDIGO}">${escapeHtml(heading)}</h1>
         ${renderBodyHtml(body, media)}
       </td></tr>
@@ -63,8 +68,6 @@ export function renderEmailPreviewHtml({
     </table>
   </td></tr>
 </table>
-</body>
-</html>
 `;
 }
 
@@ -88,7 +91,7 @@ function renderBodyHtml(body: string, media: BodyMedia[]) {
 			? `width:${block.width}px;max-width:100%;`
 			: "max-width:100%;";
 		parts.push(
-			`<p style="margin:0 0 14px"><img src="${escapeHtml(block.src)}" alt="${escapeHtml(block.alt)}"${width} style="display:block;border:0;${widthStyle}height:auto;border-radius:4px"></p>`,
+			`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;border-collapse:collapse"><tr><td align="center" style="text-align:center"><img src="${escapeHtml(block.src)}" alt="${escapeHtml(block.alt)}"${width} style="display:block;margin:0 auto;border:0;${widthStyle}height:auto;border-radius:4px"></td></tr></table>`,
 		);
 	}
 	return parts.join("");
