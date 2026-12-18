@@ -27,6 +27,7 @@ export type EmployeeRow = {
 	officeCode: string | null;
 	officeName: string | null;
 	officeState: string | null;
+	homeAddress: string | null;
 };
 
 export type UpcomingPerson = {
@@ -36,6 +37,7 @@ export type UpcomingPerson = {
 	milestoneType: MilestoneType;
 	date: string;
 	years: number | null;
+	officeName?: string | null;
 };
 
 export type UpcomingSend = {

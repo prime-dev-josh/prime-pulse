@@ -31,6 +31,7 @@ export function EmailPreviewDialog({
 						subject={send.subjectPreview}
 						body={send.bodyPreview}
 						media={send.emailMedia}
+						kind={send.kind}
 						to={
 							send.recipientEmails.length
 								? send.recipientEmails.join(", ")

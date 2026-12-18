@@ -114,6 +114,7 @@ async function buildTemplateTestMessage(data: {
 			media: data.emailMedia,
 			origin: process.env.PUBLIC_APP_ORIGIN?.trim() || "",
 			disclaimer: false,
+			listPlaceLabel: data.kind === "ceo_anniversary" ? "Address" : "Office",
 		}),
 		Recipients: [to],
 		CcRecipients: cc,

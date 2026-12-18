@@ -5,6 +5,7 @@ import {
 	emailPreviewSrcDoc,
 	renderEmailPreviewHtml,
 } from "#/lib/email-preview";
+import type { TemplateKind } from "#/lib/types";
 import { cn } from "#/lib/utils";
 
 export function EmailPreviewFrame({
@@ -15,6 +16,7 @@ export function EmailPreviewFrame({
 	toControl,
 	cc = [],
 	hint,
+	kind,
 	className,
 }: {
 	subject: string;
@@ -24,6 +26,7 @@ export function EmailPreviewFrame({
 	toControl?: ReactNode;
 	cc?: string[];
 	hint: string;
+	kind?: TemplateKind;
 	className?: string;
 }) {
 	const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -34,8 +37,9 @@ export function EmailPreviewFrame({
 				body,
 				media,
 				origin,
+				listPlaceLabel: kind === "ceo_anniversary" ? "Address" : "Office",
 			}),
-		[subject, body, media, origin],
+		[subject, body, media, origin, kind],
 	);
 
 	return (

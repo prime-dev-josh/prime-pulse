@@ -1,13 +1,24 @@
-import { type BodyMedia, splitEmailBody } from "#/lib/email-body";
+import {
+	type BodyMedia,
+	EMAIL_BODY_WIDTH,
+	EMAIL_CARD_WIDTH,
+	EMAIL_GUTTER_PX,
+	splitEmailBody,
+} from "#/lib/email-body";
 import { formatInlineToEmailHtml, stripFormatTags } from "#/lib/email-format";
 import { PRIME_AE_LOGO_WHITE_SRC } from "#/lib/email-logo";
 
 const ORANGE = "#F15D2C";
 const INDIGO = "#243D8A";
 export const EMAIL_INK = "#231B4B";
-export const EMAIL_FONT = "Archivo, Arial, Helvetica, sans-serif";
+/** Arial is the face Outlook and the worker wrapper actually render. */
+export const EMAIL_FONT = "Arial, Helvetica, sans-serif";
 export const EMAIL_BODY_SIZE_PX = 15;
-export const EMAIL_BODY_LINE_HEIGHT = 1.6;
+/** 15px type on a 24px line. Outlook ignores a unitless line-height. */
+export const EMAIL_BODY_LINE_PX = 24;
+export { EMAIL_BODY_WIDTH, EMAIL_CARD_WIDTH, EMAIL_GUTTER_PX };
+/** Blank line between paragraphs in the editor (`\n\n` → one empty line). */
+export const EMAIL_PARAGRAPH_GAP_PX = EMAIL_BODY_LINE_PX;
 const INK = EMAIL_INK;
 const MUTED = "#5b5f73";
 const RULE = "#e7e7ee";
@@ -36,12 +47,14 @@ export function renderEmailPreviewHtml({
 	media = [],
 	origin = "",
 	disclaimer = true,
+	listPlaceLabel = "Office",
 }: {
 	subject: string;
 	body: string;
 	media?: BodyMedia[];
 	origin?: string;
 	disclaimer?: boolean;
+	listPlaceLabel?: "Office" | "Address";
 }) {
 	const heading = subject.trim() || "Preview";
 	const logo =
@@ -50,20 +63,20 @@ export function renderEmailPreviewHtml({
 	return `<style type="text/css">html,body{margin:0!important;padding:0!important;background:#eef0f6!important;}</style>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef0f6" style="margin:0;padding:0;width:100%;background:#eef0f6;border-collapse:collapse">
   <tr><td align="center" valign="top" bgcolor="#eef0f6" style="margin:0;padding:24px 12px;background:#eef0f6">
-    <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:640px;max-width:100%;background:#ffffff;border-collapse:collapse;table-layout:fixed">
-      <tr><td bgcolor="${ORANGE}" style="background:${ORANGE};padding:14px 28px">
-        <img src="${logo}" width="150" height="84" alt="PRIME AE" style="display:block;border:0;outline:none;text-decoration:none;width:150px;height:auto">
+    <table role="presentation" width="${EMAIL_CARD_WIDTH}" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:${EMAIL_CARD_WIDTH}px;background:#ffffff;border-collapse:collapse">
+      <tr><td width="${EMAIL_CARD_WIDTH}" bgcolor="${ORANGE}" style="width:${EMAIL_CARD_WIDTH}px;background:${ORANGE};padding:14px ${EMAIL_GUTTER_PX}px">
+        <img src="${logo}" width="150" height="84" alt="PRIME AE" style="display:block;border:0;outline:none;text-decoration:none;width:150px;height:84px">
       </td></tr>
-      <tr><td style="padding:28px 28px 8px;word-break:break-word">
-        <h1 style="margin:0 0 18px;font:800 24px/1.25 ${FONT};color:${INDIGO}">${escapeHtml(heading)}</h1>
-        ${renderBodyHtml(body, media)}
+      <tr><td width="${EMAIL_CARD_WIDTH}" style="width:${EMAIL_CARD_WIDTH}px;padding:${EMAIL_GUTTER_PX}px ${EMAIL_GUTTER_PX}px 8px">
+        ${blockTable(escapeHtml(heading), 18, { font: cssFont(24, 30, "bold", INDIGO) })}
+        ${renderBodyHtml(body, media, listPlaceLabel)}
       </td></tr>
-      <tr><td style="padding:18px 28px 22px">
+      <tr><td width="${EMAIL_CARD_WIDTH}" style="width:${EMAIL_CARD_WIDTH}px;padding:18px ${EMAIL_GUTTER_PX}px 22px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${RULE}"><tr>
-          <td style="padding-top:12px;font:700 12px/1.4 ${FONT};color:${ORANGE}">${TAGLINE}</td>
-          <td align="right" style="padding-top:12px;font:700 12px/1.4 ${FONT};color:${INDIGO}">${SITE}</td>
+          <td style="padding-top:12px;${cssFont(12, 17, "bold", ORANGE)}">${TAGLINE}</td>
+          <td align="right" style="padding-top:12px;${cssFont(12, 17, "bold", INDIGO)}"><a href="https://${SITE}" style="color:${INDIGO};text-decoration:none;"><span style="color:${INDIGO};">${SITE}</span></a></td>
         </tr></table>
-        ${disclaimer ? `<div style="margin-top:8px;font:11px/1.5 ${FONT};color:${MUTED}">This is a Prime Pulse milestone note. Nothing is sent from this preview.</div>` : ""}
+        ${disclaimer ? `<p style="margin:8px 0 0;${cssFont(11, 17, "normal", MUTED)}">This is a Prime Pulse milestone note. Nothing is sent from this preview.</p>` : ""}
       </td></tr>
     </table>
   </td></tr>
@@ -71,27 +84,61 @@ export function renderEmailPreviewHtml({
 `;
 }
 
-function renderBodyHtml(body: string, media: BodyMedia[]) {
+function cssFont(
+	size: number,
+	linePx: number,
+	weight: "normal" | "bold",
+	color: string,
+) {
+	return `font-family:${FONT};font-size:${size}px;line-height:${linePx}px;font-weight:${weight};color:${color};mso-line-height-rule:exactly`;
+}
+
+/** Fixed-width row. Padding on the cell is the gap Outlook will keep. */
+function blockTable(
+	html: string,
+	padBottom: number,
+	options?: { font?: string; align?: "left" | "center"; image?: boolean },
+) {
+	// An exact 24px line-height on this cell clips the picture down to one line.
+	const type = options?.image
+		? "font-size:0;line-height:normal;"
+		: (options?.font ??
+			cssFont(EMAIL_BODY_SIZE_PX, EMAIL_BODY_LINE_PX, "normal", INK));
+	const align = options?.align ?? "left";
+	return `<table role="presentation" width="${EMAIL_BODY_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="width:${EMAIL_BODY_WIDTH}px;border-collapse:collapse"><tr><td align="${align}" style="padding:0 0 ${padBottom}px 0;text-align:${align};${type}">${html}</td></tr></table>`;
+}
+
+function renderBodyHtml(
+	body: string,
+	media: BodyMedia[],
+	listPlaceLabel: "Office" | "Address",
+) {
 	const blocks = splitEmailBody(body, media);
 	const parts: string[] = [];
 	for (const block of blocks) {
 		if (block.type === "text") {
-			for (const paragraph of paragraphs(block.value)) {
+			const items = paragraphs(block.value);
+			items.forEach((paragraph, index) => {
 				const list = parseEmployeeList(stripFormatTags(paragraph));
+				const gap = index < items.length - 1 ? EMAIL_PARAGRAPH_GAP_PX : 0;
 				parts.push(
 					list
-						? renderEmployeeTable(list.rows, list.title)
-						: `<p style="margin:0 0 14px;font:${EMAIL_BODY_SIZE_PX}px/${EMAIL_BODY_LINE_HEIGHT} ${FONT};color:${INK}">${formatInlineToEmailHtml(paragraph)}</p>`,
+						? renderEmployeeTable(list.groups, list.title, listPlaceLabel)
+						: blockTable(formatInlineToEmailHtml(paragraph), gap),
 				);
-			}
+			});
 			continue;
 		}
 		const width = block.width ? ` width="${block.width}"` : "";
-		const widthStyle = block.width
-			? `width:${block.width}px;max-width:100%;`
-			: "max-width:100%;";
+		const height = block.height ? ` height="${block.height}"` : "";
+		const widthStyle = block.width ? `width:${block.width}px;` : "";
+		const heightStyle = block.height ? `height:${block.height}px;` : "";
 		parts.push(
-			`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;border-collapse:collapse"><tr><td align="center" style="text-align:center"><img src="${escapeHtml(block.src)}" alt="${escapeHtml(block.alt)}"${width} style="display:block;margin:0 auto;border:0;${widthStyle}height:auto;border-radius:4px"></td></tr></table>`,
+			blockTable(
+				`<img src="${escapeHtml(block.src)}" alt="${escapeHtml(block.alt)}"${width}${height} style="display:block;margin:0 auto;border:0;${widthStyle}${heightStyle}">`,
+				EMAIL_PARAGRAPH_GAP_PX,
+				{ align: "center", image: true },
+			),
 		);
 	}
 	return parts.join("");
@@ -105,9 +152,10 @@ type EmployeeListRow = {
 	office: string;
 };
 
-function parseEmployeeList(
-	text: string,
-): { title: string | null; rows: EmployeeListRow[] } | null {
+function parseEmployeeList(text: string): {
+	title: string | null;
+	groups: Array<{ heading: string | null; rows: EmployeeListRow[] }>;
+} | null {
 	const lines = text
 		.replace(/\r\n/g, "\n")
 		.split("\n")
@@ -121,13 +169,25 @@ function parseEmployeeList(
 		start = 1;
 	}
 	if (start >= lines.length) return null;
-	const rows: EmployeeListRow[] = [];
+	const groups: Array<{ heading: string | null; rows: EmployeeListRow[] }> =
+		[];
+	let heading: string | null = null;
+	let rows: EmployeeListRow[] = [];
 	for (const line of lines.slice(start)) {
 		const row = parseEmployeeListLine(line);
-		if (!row) return null;
-		rows.push(row);
+		if (row) {
+			rows.push(row);
+			continue;
+		}
+		if (rows.length) {
+			groups.push({ heading, rows });
+			rows = [];
+		}
+		heading = line;
 	}
-	return { title, rows };
+	if (rows.length) groups.push({ heading, rows });
+	if (!groups.length) return null;
+	return { title, groups };
 }
 
 function parseEmployeeListLine(line: string): EmployeeListRow | null {
@@ -155,51 +215,65 @@ function parseEmployeeListLine(line: string): EmployeeListRow | null {
 }
 
 function renderEmployeeTable(
-	rows: EmployeeListRow[],
+	groups: Array<{ heading: string | null; rows: EmployeeListRow[] }>,
 	titleOverride?: string | null,
+	listPlaceLabel: "Office" | "Address" = "Office",
 ) {
+	const rows = groups.flatMap((group) => group.rows);
 	const showYears = rows.some((row) => row.years);
 	const showKind = new Set(rows.map((row) => row.kind)).size > 1;
+	const showPlace = groups.every((group) => !group.heading);
 	const columns = [
 		{
 			key: "name",
 			label: "Teammate",
-			width: showKind || showYears ? "28%" : "36%",
+			width: showKind || showYears ? "24%" : showPlace ? "36%" : "62%",
 		},
-		...(showKind ? [{ key: "kind", label: "Milestone", width: "18%" }] : []),
-		{ key: "date", label: "Date", width: "22%" },
-		...(showYears ? [{ key: "years", label: "Years", width: "12%" }] : []),
-		{ key: "office", label: "Office", width: "auto" },
+		...(showKind ? [{ key: "kind", label: "Milestone", width: "16%" }] : []),
+		{ key: "date", label: "Date", width: showPlace ? "20%" : "38%" },
+		...(showYears ? [{ key: "years", label: "Years", width: "10%" }] : []),
+		...(showPlace
+			? [{ key: "office", label: listPlaceLabel, width: "auto" }]
+			: []),
 	] as const;
 	const title = titleOverride?.trim() || tableTitle(rows);
 	const head = columns
 		.map(
 			(column) =>
-				`<td valign="top" width="${column.width}" style="padding:6px 8px 6px ${column.key === "name" ? "16" : "8"}px;font:700 11px/1.4 ${FONT};letter-spacing:0.4px;text-transform:uppercase;color:${MUTED}">${escapeHtml(column.label)}</td>`,
+				`<td valign="top" width="${column.width}" style="padding:6px 8px 6px ${column.key === "name" ? "16" : "8"}px;${cssFont(11, 15, "bold", MUTED)};letter-spacing:0.4px;text-transform:uppercase;">${escapeHtml(column.label)}</td>`,
 		)
 		.join("");
-	const body = rows
-		.map((row, index) => {
-			const bg = index % 2 === 0 ? "#ffffff" : SOFT;
-			const values: Record<string, string> = {
-				name: row.name,
-				kind: row.kind === "birthday" ? "Birthday" : "Anniversary",
-				date: row.date,
-				years: row.years || "—",
-				office: row.office || "—",
-			};
-			const cells = columns
-				.map((column) => {
-					const value = values[column.key] ?? "—";
-					const isName = column.key === "name";
-					return `<td valign="top" bgcolor="${bg}" style="background:${bg};padding:8px 8px 8px ${isName ? "16" : "8"}px;font:${isName ? "600 13px/1.45" : "13px/1.45"} ${FONT};color:${value === "—" ? MUTED : INK}">${escapeHtml(value)}</td>`;
+	const body = groups
+		.map((group) => {
+			const heading = group.heading?.trim();
+			const headingRow = heading
+				? `<tr><td colspan="${columns.length}" style="padding:10px 16px 6px;border-bottom:2px solid ${INDIGO};${cssFont(12, 16, "bold", ORANGE)}">${escapeHtml(heading)}</td></tr>`
+				: "";
+			const people = group.rows
+				.map((row, index) => {
+					const bg = index % 2 === 0 ? "#ffffff" : SOFT;
+					const values: Record<string, string> = {
+						name: row.name,
+						kind: row.kind === "birthday" ? "Birthday" : "Anniversary",
+						date: row.date,
+						years: row.years || "—",
+						office: row.office || "—",
+					};
+					const cells = columns
+						.map((column) => {
+							const value = values[column.key] ?? "—";
+							const isName = column.key === "name";
+							return `<td valign="top" bgcolor="${bg}" style="background:${bg};padding:8px 8px 8px ${isName ? "16" : "8"}px;${cssFont(13, 19, isName ? "bold" : "normal", value === "—" ? MUTED : INK)}">${escapeHtml(value)}</td>`;
+						})
+						.join("");
+					return `<tr>${cells}</tr>`;
 				})
 				.join("");
-			return `<tr>${cells}</tr>`;
+			return `${headingRow}${people}`;
 		})
 		.join("");
-	return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;border:1px solid ${RULE};border-top:4px solid ${ORANGE}">
-  <tr><td colspan="${columns.length}" style="padding:12px 16px 6px;font:700 11px/1.4 ${FONT};letter-spacing:1.2px;text-transform:uppercase;color:${INDIGO}">${escapeHtml(title)}</td></tr>
+	return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;border:1px solid ${RULE}">
+  <tr><td colspan="${columns.length}" bgcolor="${ORANGE}" style="background:${ORANGE};padding:10px 16px;${cssFont(11, 15, "bold", "#ffffff")};letter-spacing:1.2px;text-transform:uppercase;">${escapeHtml(title)}</td></tr>
   <tr>${head}</tr>
   ${body}
   <tr><td colspan="${columns.length}" style="height:6px;line-height:6px;font-size:0">&nbsp;</td></tr>

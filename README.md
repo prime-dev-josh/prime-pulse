@@ -1,8 +1,16 @@
 # Prime Pulse
 
-Prime Pulse previews and sends Prime AE milestone email from ADP employees in Azure SQL (`atg-requirements`, schema `primepulse`). Templates, Calendar, and Engagement are the three screens. Calendar shows who would get a note. Nothing is mailed from that screen.
+Prime Pulse previews and sends Prime AE milestone email from ADP employees in Azure SQL (`atg-requirements`, schema `primepulse`). Templates, Calendar, and Engagement are the three screens.
 
 Mail is published to Azure Service Bus. `email-worker-fa` reads the queue and sends it. Opens stay on Pulse pixels (`/t/o`). The website is not the scheduler. `npm run send-due` is.
+
+## Screens
+
+**Templates.** The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
+
+**Calendar.** Month view of who would receive a note. Nothing is mailed from Calendar.
+
+**Engagement.** Opens are image loads for messages queued in the selected range, America/New_York. Three tabs: Overview (recipients, open rate, total opens, and the daily chart), By template, and Recipients. By template lists every template, including ones with no sends. Selecting a row scopes Overview, Recipients, and the PDF and CSV exports. Show all clears that scope.
 
 ## Run locally
 

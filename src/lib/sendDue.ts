@@ -235,7 +235,6 @@ function collectTemplate(
 				ceoEmails,
 				recipients,
 				"location",
-				true,
 			),
 		);
 		return;
@@ -261,7 +260,6 @@ function collectTemplate(
 			ceoEmails,
 			ceoEmails,
 			"ceo",
-			true,
 		),
 	);
 }
@@ -357,6 +355,8 @@ function compose(
 			media: template.emailMedia,
 			origin,
 			disclaimer: false,
+			listPlaceLabel:
+				template.kind === "ceo_anniversary" ? "Address" : "Office",
 		}),
 		Recipients: recipients,
 		CcRecipients: ccRecipients,
@@ -377,12 +377,6 @@ export function resolveTemplateCc(
 	employees: EmployeeRow[],
 	ceoEmails: string[],
 ) {
-	if (
-		template.kind === "location_monthly" ||
-		template.kind === "ceo_anniversary"
-	) {
-		return [];
-	}
 	const roles = person
 		? roleEmails(person, employees, ceoEmails[0] ?? DEFAULT_CEO_EMAIL)
 		: null;

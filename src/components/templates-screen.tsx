@@ -45,6 +45,7 @@ import {
 	readBodyImageFile,
 } from "#/lib/email-body";
 import { emailPreviewSrcDoc } from "#/lib/email-preview";
+import { compressBodyImage } from "#/lib/image-compress";
 import {
 	DEFAULT_CEO_EMAIL,
 	isEmailAddress,
@@ -454,7 +455,9 @@ export function TemplatesScreen() {
 		...toParsed.invalid,
 		...toParsed.emails.filter((item) => !isEmailAddress(item)),
 	];
-	const invalid = isLocationKind(form.kind) ? toInvalid : ccInvalid;
+	const invalid = isLocationKind(form.kind)
+		? [...toInvalid, ...ccInvalid]
+		: ccInvalid;
 	const years = parseYears(form.anniversaryYearsText);
 	const canSave =
 		form.id != null &&
@@ -581,15 +584,12 @@ export function TemplatesScreen() {
 							? personOptionLabel(selectedLeader)
 							: "Select a BL Leader"
 						: "Employee work email";
-		const cc =
-			isFixedRecipientKind(form.kind) || isLocationKind(form.kind)
-				? []
-				: [
-						...ROLE_CC.filter((item) => emails.includes(item.token)).map(
-							(item) => item.label,
-						),
-						...emails.filter((email) => !ROLE_CC_TOKENS.has(email)),
-					];
+		const cc = [
+			...ROLE_CC.filter((item) => emails.includes(item.token)).map(
+				(item) => item.label,
+			),
+			...emails.filter((email) => !ROLE_CC_TOKENS.has(email)),
+		];
 		return {
 			to,
 			cc,
@@ -686,7 +686,7 @@ export function TemplatesScreen() {
 		setTestDraft({
 			to: known,
 			kind: form.kind,
-			ccEmails: isCeoKind(form.kind) || isLocationKind(form.kind) ? [] : emails,
+			ccEmails: emails,
 			personOid,
 			templateId: form.id,
 			subject: preview.subject.startsWith("[TEST]")
@@ -711,8 +711,7 @@ export function TemplatesScreen() {
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
 					anniversaryYears: form.kind === "ceo_anniversary" ? years : [],
 					toEmails: isLocationKind(form.kind) ? toEmails : [],
-					ccEmails:
-						isCeoKind(form.kind) || isLocationKind(form.kind) ? [] : emails,
+					ccEmails: emails,
 					sendAt: normalizeSendAt(form.sendAt),
 					emailSubject: form.emailSubject.trim(),
 					emailBody: form.emailBody.trim(),
@@ -854,7 +853,10 @@ export function TemplatesScreen() {
 		const list = files ? [...files] : [];
 		if (!list.length) return;
 		try {
-			const loaded = await Promise.all(list.map(readBodyImageFile));
+			const prepared = await Promise.all(list.map(compressBodyImage));
+			const loaded = await Promise.all(
+				prepared.map((item) => readBodyImageFile(item.file)),
+			);
 			setForm((current) => ({
 				...current,
 				emailMedia: [...current.emailMedia, ...loaded],
@@ -865,6 +867,19 @@ export function TemplatesScreen() {
 					token: mediaSrc(item.id),
 					displaySrc: item.src,
 				});
+			}
+			const reduced = prepared.filter(
+				(item) => item.storedBytes + 1024 < item.originalBytes,
+			);
+			if (reduced.length) {
+				toastAction(
+					reduced
+						.map(
+							(item) =>
+								`${item.file.name.replace(/\.[^.]+$/, "")}: ${Math.max(1, Math.round(item.originalBytes / 1024))} KB → ${Math.max(1, Math.round(item.storedBytes / 1024))} KB`,
+						)
+						.join(" · "),
+				);
 			}
 			setImagePanel(false);
 		} catch (error) {
@@ -885,7 +900,9 @@ export function TemplatesScreen() {
 	}
 
 	function recipientPills() {
-		if (isFixedRecipientKind(form.kind)) return null;
+		if (isFixedRecipientKind(form.kind) || isLocationKind(form.kind)) {
+			return null;
+		}
 		const selected = new Set(emails);
 		const pills =
 			form.kind === "bll_monthly"
@@ -1101,30 +1118,27 @@ export function TemplatesScreen() {
 										) : null}
 									</div>
 								) : null}
-								{isFixedRecipientKind(form.kind) ||
-								isLocationKind(form.kind) ? null : (
-									<div className="space-y-1.5">
-										<Label htmlFor="recipients">CC</Label>
-										{recipientPills()}
-										<Textarea
-											id="recipients"
-											value={form.recipientText}
-											onChange={(event) =>
-												setForm({
-													...form,
-													recipientText: event.target.value,
-												})
-											}
-											placeholder="optional extra addresses"
-											className="min-h-16 bg-card"
-										/>
-										{ccInvalid.length > 0 ? (
-											<p className="text-xs text-destructive">
-												Not an email: {ccInvalid.join(", ")}
-											</p>
-										) : null}
-									</div>
-								)}
+								<div className="space-y-1.5">
+									<Label htmlFor="recipients">CC</Label>
+									{recipientPills()}
+									<Textarea
+										id="recipients"
+										value={form.recipientText}
+										onChange={(event) =>
+											setForm({
+												...form,
+												recipientText: event.target.value,
+											})
+										}
+										placeholder="optional extra addresses"
+										className="min-h-16 bg-card"
+									/>
+									{ccInvalid.length > 0 ? (
+										<p className="text-xs text-destructive">
+											Not an email: {ccInvalid.join(", ")}
+										</p>
+									) : null}
+								</div>
 								<div className="space-y-1.5">
 									<Label htmlFor="template-subject">Subject</Label>
 									{tokenPills("emailSubject")}
@@ -1206,8 +1220,10 @@ export function TemplatesScreen() {
 										onFiles={(files) => void insertImageFiles(files)}
 									/>
 									<p className="text-xs text-muted-foreground">
-										Select text to change color, style, and size. GIFs play in
-										the body — drag the orange corner to resize.
+										Select text to change color, highlight, links, style, and
+										size. Uploaded images are compressed in this preview before
+										you save. GIFs stay animated — drag the orange corner to
+										resize.
 									</p>
 								</div>
 							</div>
@@ -1215,6 +1231,7 @@ export function TemplatesScreen() {
 								subject={preview.subject}
 								body={preview.body}
 								media={form.emailMedia}
+								kind={form.kind}
 								to={preview.to}
 								toControl={
 									form.kind === "bll_monthly" &&
@@ -1295,7 +1312,7 @@ export function TemplatesScreen() {
 								This is the message that will be queued. Nothing is queued until
 								you confirm.
 								{isCeoKind(testDraft.kind) || isLocationKind(testDraft.kind)
-									? " This template has no CC in production."
+									? " CC uses the extra addresses on this template."
 									: " CC uses the same hierarchy as production."}
 							</DialogDescription>
 						</DialogHeader>

@@ -50,7 +50,7 @@ export const PLACEHOLDERS: Record<
 		{
 			token: "{{employeeList}}",
 			meaning:
-				"Everyone that month, grouped by state. REMOT is Remote; unmatched codes go under Unknown",
+				"Everyone that month, grouped by state, then by office. REMOT is Remote; unmatched codes go under Unknown",
 			subject: false,
 		},
 		{ token: "{{count}}", meaning: "How many people are listed" },
@@ -59,7 +59,8 @@ export const PLACEHOLDERS: Record<
 		{ token: "{{month}}", meaning: "The month of the milestones" },
 		{
 			token: "{{employeeList}}",
-			meaning: "Every milestone that month: name, years, date, and office",
+			meaning:
+				"Every milestone that month: name, years, date, and home address",
 			subject: false,
 		},
 		{ token: "{{count}}", meaning: "How many people are listed" },
@@ -71,7 +72,28 @@ export type CeoYearMark = {
 	date: string;
 	years: number;
 	officeName: string | null;
+	homeAddress: string | null;
 };
+
+export function formatHomeAddress(parts: {
+	lineOne?: string | null;
+	lineTwo?: string | null;
+	lineThree?: string | null;
+	cityName?: string | null;
+	subdivision?: string | null;
+	postalCode?: string | null;
+}) {
+	const street = [parts.lineOne, parts.lineTwo, parts.lineThree]
+		.map((part) => part?.trim() ?? "")
+		.filter(Boolean);
+	const city = parts.cityName?.trim() ?? "";
+	const region = [parts.subdivision?.trim(), parts.postalCode?.trim()]
+		.filter(Boolean)
+		.join(" ");
+	const locality = [city, region].filter(Boolean).join(", ");
+	const text = [...street, locality].filter(Boolean).join(", ");
+	return text || null;
+}
 
 export type CeoYearMarkValues = {
 	month: string;
@@ -225,7 +247,7 @@ export function employeeListText(
 		displayName: string;
 		date: string;
 		years: number | null;
-		officeName: string | null;
+		officeName?: string | null;
 		milestoneType?: MilestoneType;
 	}>,
 	formatDate: (iso: string) => string,
@@ -268,6 +290,7 @@ export function ceoYearMarks(
 			date: anniversaryOn,
 			years,
 			officeName: employee.officeName,
+			homeAddress: employee.homeAddress,
 		});
 	}
 	people.sort(
@@ -280,7 +303,13 @@ export function ceoYearMarks(
 		month: monthLabel(target.year, target.month),
 		count: people.length,
 		employeeList: people.length
-			? employeeListText(people, formatDate)
+			? employeeListText(
+					people.map((person) => ({
+						...person,
+						officeName: person.homeAddress,
+					})),
+					formatDate,
+				)
 			: "(No milestones in this month.)",
 		employeeName: first?.displayName ?? "",
 		firstName: first ? firstName(first.displayName) : "",
@@ -448,12 +477,27 @@ export function locationMonthMarks(
 	const labels = [...groups.keys()].sort(compareLocationGroups);
 	const sections = labels.map((label) => {
 		const people = groups.get(label) ?? [];
-		people.sort(
-			(a, b) =>
-				a.date.localeCompare(b.date) ||
-				a.displayName.localeCompare(b.displayName),
-		);
-		return `${label}\n${employeeListText(people, formatDate)}`;
+		const offices = new Map<string, typeof people>();
+		for (const person of people) {
+			const office = person.officeName?.trim() || UNKNOWN_LOCATION;
+			const bucket = offices.get(office) ?? [];
+			bucket.push(person);
+			offices.set(office, bucket);
+		}
+		const officeLabels = [...offices.keys()].sort(compareLocationGroups);
+		const blocks = officeLabels.map((office) => {
+			const officePeople = offices.get(office) ?? [];
+			officePeople.sort(
+				(a, b) =>
+					a.date.localeCompare(b.date) ||
+					a.displayName.localeCompare(b.displayName),
+			);
+			return `${office}\n${employeeListText(
+				officePeople.map((person) => ({ ...person, officeName: null })),
+				formatDate,
+			)}`;
+		});
+		return `${label}\n${blocks.join("\n")}`;
 	});
 	const noun = milestoneType === "birthday" ? "birthdays" : "anniversaries";
 	const count = labels.reduce(
@@ -538,24 +582,28 @@ const SAMPLE_CEO_MARKS: CeoYearMark[] = [
 		date: "2027-01-04",
 		years: 1,
 		officeName: "Florida - Lake Worth",
+		homeAddress: "412 Maple Ave, Lake Worth, FL 33460",
 	},
 	{
 		displayName: "Alex Rivera",
 		date: "2027-01-12",
 		years: 5,
 		officeName: "Virginia - Fairfax",
+		homeAddress: "18 Courtland St Apt 4, Fairfax, VA 22030",
 	},
 	{
 		displayName: "Sam Ortiz",
 		date: "2027-01-20",
 		years: 10,
 		officeName: "Ohio - Columbus",
+		homeAddress: "901 High St, Columbus, OH 43215",
 	},
 	{
 		displayName: "Riley Chen",
 		date: "2027-01-27",
 		years: 15,
 		officeName: "Maryland - Baltimore",
+		homeAddress: "220 Light St, Baltimore, MD 21202",
 	},
 ];
 
@@ -580,7 +628,7 @@ export function previewPlaceholders(
 			month: "January 2027",
 			count: 4,
 			employeeList:
-				"Florida\n• Alex Rivera — birthday January 12, 2027 · Florida - Lake Worth\n\nOhio\n• Sam Ortiz — birthday January 20, 2027 · Ohio - Columbus\n\nRemote\n• Riley Chen — birthday January 27, 2027 · Remote\n\nUnknown\n• Jordan Lee — birthday January 30, 2027 · CT02",
+				"Florida\nFlorida - Lake Worth\n• Alex Rivera — birthday January 12, 2027\n\nOhio\nOhio - Columbus\n• Sam Ortiz — birthday January 20, 2027\n\nRemote\nRemote\n• Riley Chen — birthday January 27, 2027\n\nUnknown\nCT02\n• Jordan Lee — birthday January 30, 2027",
 		};
 	}
 	if (kind === "ceo_anniversary") {
@@ -588,7 +636,13 @@ export function previewPlaceholders(
 		return {
 			month: "January 2027",
 			count: SAMPLE_CEO_MARKS.length,
-			employeeList: employeeListText(SAMPLE_CEO_MARKS, formatDate),
+			employeeList: employeeListText(
+				SAMPLE_CEO_MARKS.map((person) => ({
+					...person,
+					officeName: person.homeAddress,
+				})),
+				formatDate,
+			),
 			employeeName: first.displayName,
 			firstName: firstName(first.displayName),
 			date: formatDate(first.date),

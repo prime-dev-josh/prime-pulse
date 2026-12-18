@@ -14,12 +14,17 @@ export type BodyBlock =
 			src: string;
 			token: string;
 			width?: number;
+			height?: number;
 			mime?: string;
 	  };
 
+export const EMAIL_CARD_WIDTH = 630;
+export const EMAIL_GUTTER_PX = 26;
+/** Text column inside the card. Images stop at this same width. */
+export const EMAIL_BODY_WIDTH = EMAIL_CARD_WIDTH - EMAIL_GUTTER_PX * 2;
 export const DEFAULT_BODY_IMAGE_WIDTH = 240;
 export const MIN_BODY_IMAGE_WIDTH = 80;
-export const MAX_BODY_IMAGE_WIDTH = 480;
+export const MAX_BODY_IMAGE_WIDTH = EMAIL_BODY_WIDTH;
 
 export const MAX_BODY_IMAGE_BYTES = 1_500_000;
 export const BODY_IMAGE_ACCEPT = "image/gif,image/png,image/jpeg,image/webp";
@@ -54,10 +59,26 @@ export function clampImageWidth(width: number) {
 	);
 }
 
-export function imageMarkdown(alt: string, src: string, width?: number) {
+export function imageHeightForWidth(
+	width: number,
+	naturalWidth: number,
+	naturalHeight: number,
+) {
+	if (!naturalWidth || !naturalHeight) return undefined;
+	return Math.max(1, Math.round((width * naturalHeight) / naturalWidth));
+}
+
+export function imageMarkdown(
+	alt: string,
+	src: string,
+	width?: number,
+	height?: number,
+) {
 	const safeAlt = alt.replace(/[[\]]/g, "").trim() || "image";
 	if (width && Number.isFinite(width)) {
-		return `![${safeAlt}](${src} =${clampImageWidth(width)}x)`;
+		const safeHeight =
+			height && Number.isFinite(height) && height > 0 ? Math.round(height) : "";
+		return `![${safeAlt}](${src} =${clampImageWidth(width)}x${safeHeight})`;
 	}
 	return `![${safeAlt}](${src})`;
 }
@@ -110,6 +131,7 @@ export function splitEmailBody(
 		const resolved = resolveImageSrc(match[2] ?? "", media);
 		if (resolved?.src) {
 			const width = Number(match[3]);
+			const height = Number(match[4]);
 			blocks.push({
 				type: "image",
 				key: `i-${index}`,
@@ -119,6 +141,10 @@ export function splitEmailBody(
 				width:
 					Number.isFinite(width) && width > 0
 						? clampImageWidth(width)
+						: undefined,
+				height:
+					Number.isFinite(height) && height > 0
+						? Math.round(height)
 						: undefined,
 				mime: resolved.mime,
 			});

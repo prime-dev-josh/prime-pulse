@@ -12,6 +12,7 @@ import {
 	bllMonthMarks,
 	type CeoYearMarkValues,
 	ceoYearMarks,
+	formatHomeAddress,
 	type LocationPreviewValues,
 	locationMonthMarks,
 	type ManagerPreviewValues,
@@ -74,6 +75,14 @@ const MANAGER_NAME_COLUMNS = [
 const WORK_LOCATION_COLUMNS = [
 	"workAssignments_0_homeWorkLocation_nameCode_codeValue",
 ];
+const LEGAL_ADDRESS_LINE_ONE_COLUMNS = ["person_legalAddress_lineOne"];
+const LEGAL_ADDRESS_LINE_TWO_COLUMNS = ["person_legalAddress_lineTwo"];
+const LEGAL_ADDRESS_LINE_THREE_COLUMNS = ["person_legalAddress_lineThree"];
+const LEGAL_ADDRESS_CITY_COLUMNS = ["person_legalAddress_cityName"];
+const LEGAL_ADDRESS_SUBDIVISION_COLUMNS = [
+	"person_legalAddress_countrySubdivisionLevel1_codeValue",
+];
+const LEGAL_ADDRESS_POSTAL_COLUMNS = ["person_legalAddress_postalCode"];
 
 const ACTIVE = [
 	`LTRIM(RTRIM(CONVERT(nvarchar(40), e.[workAssignments_0_assignmentStatus_statusCode_codeValue]))) = N'A'`,
@@ -366,6 +375,36 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 		WORK_LOCATION_COLUMNS,
 		"workLocation",
 	);
+	const legalLineOne = optionalSql(
+		columns,
+		LEGAL_ADDRESS_LINE_ONE_COLUMNS,
+		"legalLineOne",
+	);
+	const legalLineTwo = optionalSql(
+		columns,
+		LEGAL_ADDRESS_LINE_TWO_COLUMNS,
+		"legalLineTwo",
+	);
+	const legalLineThree = optionalSql(
+		columns,
+		LEGAL_ADDRESS_LINE_THREE_COLUMNS,
+		"legalLineThree",
+	);
+	const legalCity = optionalSql(
+		columns,
+		LEGAL_ADDRESS_CITY_COLUMNS,
+		"legalCity",
+	);
+	const legalSubdivision = optionalSql(
+		columns,
+		LEGAL_ADDRESS_SUBDIVISION_COLUMNS,
+		"legalSubdivision",
+	);
+	const legalPostal = optionalSql(
+		columns,
+		LEGAL_ADDRESS_POSTAL_COLUMNS,
+		"legalPostal",
+	);
 	const result = await pool.request().query(`
 		SELECT
 			${OID} AS associateOID,
@@ -377,7 +416,13 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 			MAX(${storedDateSql("e.[person_birthDate]")}) AS birthDate,
 			${managerOid},
 			${managerName},
-			${workLocation}
+			${workLocation},
+			${legalLineOne},
+			${legalLineTwo},
+			${legalLineThree},
+			${legalCity},
+			${legalSubdivision},
+			${legalPostal}
 		FROM [adp].[Employee] e
 		WHERE ${ACTIVE}
 		GROUP BY ${OID}
@@ -413,6 +458,14 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 			officeCode,
 			officeName: office?.officeName ?? null,
 			officeState: office?.state ?? null,
+			homeAddress: formatHomeAddress({
+				lineOne: String(row.legalLineOne ?? "").trim() || null,
+				lineTwo: String(row.legalLineTwo ?? "").trim() || null,
+				lineThree: String(row.legalLineThree ?? "").trim() || null,
+				cityName: String(row.legalCity ?? "").trim() || null,
+				subdivision: String(row.legalSubdivision ?? "").trim() || null,
+				postalCode: String(row.legalPostal ?? "").trim() || null,
+			}),
 		};
 	});
 	const emailByOid = new Map(
@@ -1024,11 +1077,7 @@ export async function saveTemplate(input: SaveTemplateInput) {
 	request.input(
 		"ccEmails",
 		sql.NVarChar(sql.MAX),
-		JSON.stringify(
-			kind === "ceo_anniversary" || kind === "location_monthly"
-				? []
-				: input.ccEmails,
-		),
+		JSON.stringify(input.ccEmails),
 	);
 	request.input("sendAt", sql.NVarChar(5), normalizeSendAt(input.sendAt));
 	request.input("subject", sql.NVarChar(400), input.emailSubject);

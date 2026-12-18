@@ -341,6 +341,7 @@ function ceoMonthSends(
 			milestoneType: "anniversary",
 			date: onIso,
 			years,
+			officeName: employee.homeAddress,
 		});
 	}
 	people.sort(
