@@ -31,10 +31,13 @@ import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { Textarea } from "#/components/ui/textarea";
 import {
+	defaultSendUntil,
 	formatDate,
 	formatSendAt,
 	formatTimestamp,
 	normalizeSendAt,
+	normalizeSendUntil,
+	sendWindowIsValid,
 } from "#/lib/dates";
 import {
 	BODY_IMAGE_ACCEPT,
@@ -166,6 +169,7 @@ type FormState = {
 	toText: string;
 	recipientText: string;
 	sendAt: string;
+	sendUntil: string;
 	emailSubject: string;
 	emailBody: string;
 	weekendNote: string;
@@ -184,8 +188,7 @@ const KINDS: TemplateKind[] = [
 function defaultSubject(kind: TemplateKind) {
 	if (kind === "employee_day_of") return "Happy {{firstName}}";
 	if (isMonthlyKind(kind)) return "Upcoming milestones in {{month}}";
-	if (kind === "new_hire_weekly")
-		return "New hires for the week of {{weekOf}}";
+	if (kind === "new_hire_weekly") return "New hires for the week of {{weekOf}}";
 	return "Milestones in {{month}}";
 }
 
@@ -220,6 +223,7 @@ function emptyForm(kind: TemplateKind = "employee_day_of"): FormState {
 		recipientText:
 			kind === "new_hire_weekly" ? NEW_HIRE_DEFAULT_CC.join("\n") : "",
 		sendAt: DEFAULT_SEND_AT,
+		sendUntil: defaultSendUntil(DEFAULT_SEND_AT),
 		emailSubject: defaultSubject(kind),
 		emailBody: defaultBody(kind),
 		weekendNote: "",
@@ -289,7 +293,7 @@ function monthLeadCopy(days: number) {
 function ruleSummary(template: EmailTemplate) {
 	const at = `at ${formatSendAt(template.sendAt)} ET`;
 	if (template.kind === "employee_day_of") {
-		return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, ${at}.`;
+		return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, randomly between ${formatSendAt(template.sendAt)} and ${formatSendAt(template.sendUntil)} ET.`;
 	}
 	if (template.kind === "new_hire_weekly") {
 		const addresses = template.toEmails.filter(isEmailAddress);
@@ -315,6 +319,9 @@ function ruleSummary(template: EmailTemplate) {
 
 function nextSendLine(template: EmailTemplate) {
 	if (!template.enabled) return "Paused.";
+	if (template.kind === "employee_day_of") {
+		return `Sends randomly between ${formatSendAt(template.sendAt)} and ${formatSendAt(template.sendUntil)} ET`;
+	}
 	return `Sends at ${formatSendAt(template.sendAt)} ET`;
 }
 
@@ -490,6 +497,8 @@ export function TemplatesScreen() {
 		form.emailSubject.trim().length > 0 &&
 		form.emailBody.trim().length > 0 &&
 		/^\d{2}:\d{2}$/.test(normalizeSendAt(form.sendAt)) &&
+		(form.kind !== "employee_day_of" ||
+			sendWindowIsValid(form.sendAt, form.sendUntil)) &&
 		invalid.length === 0 &&
 		(form.kind !== "ceo_anniversary" || years.length > 0);
 
@@ -761,6 +770,10 @@ export function TemplatesScreen() {
 					toEmails: isAddressListKind(form.kind) ? toEmails : [],
 					ccEmails: emails,
 					sendAt: normalizeSendAt(form.sendAt),
+					sendUntil:
+						form.kind === "employee_day_of"
+							? normalizeSendUntil(form.sendAt, form.sendUntil)
+							: normalizeSendAt(form.sendAt),
 					emailSubject: form.emailSubject.trim(),
 					emailBody: form.emailBody.trim(),
 					weekendNote:
@@ -831,6 +844,7 @@ export function TemplatesScreen() {
 			toText: template.toEmails.join("\n"),
 			recipientText: template.ccEmails.join("\n"),
 			sendAt: normalizeSendAt(template.sendAt),
+			sendUntil: normalizeSendUntil(template.sendAt, template.sendUntil),
 			emailSubject: template.emailSubject,
 			emailBody: template.emailBody,
 			weekendNote: template.weekendNote,
@@ -1093,23 +1107,74 @@ export function TemplatesScreen() {
 									</p>
 								</div>
 								<div className="grid gap-3 sm:grid-cols-2">
-									<div className="space-y-1.5">
-										<Label htmlFor="send-at">Time (ET)</Label>
-										<Input
-											id="send-at"
-											type="time"
-											step={60}
-											value={form.sendAt}
-											onChange={(event) =>
-												setForm({
-													...form,
-													sendAt: normalizeSendAt(event.target.value),
-												})
-											}
-											className="bg-card"
-											required
-										/>
-									</div>
+									{form.kind === "employee_day_of" ? (
+										<div className="space-y-1.5 sm:col-span-2">
+											<Label>Send window (ET)</Label>
+											<div className="grid gap-3 sm:grid-cols-2">
+												<div className="space-y-1.5">
+													<Label htmlFor="send-at">From</Label>
+													<Input
+														id="send-at"
+														type="time"
+														step={60}
+														value={form.sendAt}
+														onChange={(event) =>
+															setForm({
+																...form,
+																sendAt: normalizeSendAt(event.target.value),
+															})
+														}
+														className="bg-card"
+														required
+													/>
+												</div>
+												<div className="space-y-1.5">
+													<Label htmlFor="send-until">Until</Label>
+													<Input
+														id="send-until"
+														type="time"
+														step={60}
+														value={form.sendUntil}
+														onChange={(event) =>
+															setForm({
+																...form,
+																sendUntil: normalizeSendAt(event.target.value),
+															})
+														}
+														className="bg-card"
+														required
+													/>
+												</div>
+											</div>
+											<p className="text-xs text-muted-foreground">
+												Each employee note sends at a random time in this
+												window, and only while the clock is still inside it.
+											</p>
+											{sendWindowIsValid(form.sendAt, form.sendUntil) ? null : (
+												<p className="text-xs text-destructive">
+													Until must be at least one minute after From.
+												</p>
+											)}
+										</div>
+									) : (
+										<div className="space-y-1.5">
+											<Label htmlFor="send-at">Time (ET)</Label>
+											<Input
+												id="send-at"
+												type="time"
+												step={60}
+												value={form.sendAt}
+												onChange={(event) =>
+													setForm({
+														...form,
+														sendAt: normalizeSendAt(event.target.value),
+													})
+												}
+												className="bg-card"
+												required
+											/>
+										</div>
+									)}
 									{form.kind === "employee_day_of" ||
 									form.kind === "new_hire_weekly" ? null : (
 										<div className="space-y-1.5">

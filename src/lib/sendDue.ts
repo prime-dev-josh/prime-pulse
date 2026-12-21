@@ -1,4 +1,9 @@
-import { formatDate, normalizeSendAt } from "#/lib/dates";
+import {
+	formatDate,
+	normalizeSendAt,
+	normalizeSendUntil,
+	windowSendAt,
+} from "#/lib/dates";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 import {
 	descendantsOf,
@@ -115,6 +120,12 @@ export function buildDueMessages({
 		if (!template.enabled) continue;
 		const sendAt = normalizeSendAt(template.sendAt);
 		if (clock.time < sendAt) continue;
+		if (
+			template.kind === "employee_day_of" &&
+			clock.time > normalizeSendUntil(template.sendAt, template.sendUntil)
+		) {
+			continue;
+		}
 		collectTemplate(template, employees, sent, clock, origin, ceoEmails, plan);
 	}
 	return plan;
@@ -135,6 +146,12 @@ function collectTemplate(
 		for (const employee of employees) {
 			const milestoneDate = milestoneOn(employee, milestoneType, today);
 			if (!milestoneDate) continue;
+			const slot = windowSendAt(
+				`${template.id}|${employee.associateOID}|${milestoneDate}`,
+				template.sendAt,
+				template.sendUntil,
+			);
+			if (clock.time < slot) continue;
 			pushMessage(
 				plan,
 				sent,

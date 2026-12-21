@@ -92,6 +92,7 @@ export type EmailTemplate = {
 	toEmails: string[];
 	ccEmails: string[];
 	sendAt: string;
+	sendUntil: string;
 	emailSubject: string;
 	emailBody: string;
 	weekendNote: string;

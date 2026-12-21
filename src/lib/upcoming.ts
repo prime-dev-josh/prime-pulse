@@ -1,4 +1,4 @@
-import { formatDate, normalizeSendAt } from "#/lib/dates";
+import { formatDate, normalizeSendAt, windowSendAt } from "#/lib/dates";
 import {
 	descendantsOf,
 	directReportsOf,
@@ -155,7 +155,11 @@ function employeeDaySends(
 			templateName: template.name,
 			kind: template.kind,
 			sendDate,
-			sendAt: normalizeSendAt(template.sendAt),
+			sendAt: windowSendAt(
+				`${template.id}|${employee.associateOID}|${sendDate}`,
+				template.sendAt,
+				template.sendUntil,
+			),
 			recipientName: employee.displayName,
 			recipientEmails: uniqueEmails([employee.email]),
 			summary: `${milestoneType === "birthday" ? "Birthday" : "Anniversary"} on ${formatDate(sendDate)}`,

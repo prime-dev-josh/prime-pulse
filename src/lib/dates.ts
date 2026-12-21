@@ -9,6 +9,57 @@ export function normalizeSendAt(value: string | null | undefined) {
 	return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
+export function sendAtMinutes(value: string | null | undefined) {
+	const [hour, minute] = normalizeSendAt(value).split(":").map(Number);
+	return hour * 60 + minute;
+}
+
+export function sendAtFromMinutes(total: number) {
+	const clamped = Math.min(23 * 60 + 59, Math.max(0, Math.round(total)));
+	const hour = Math.floor(clamped / 60);
+	const minute = clamped % 60;
+	return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function defaultSendUntil(sendAt: string | null | undefined) {
+	return sendAtFromMinutes(sendAtMinutes(sendAt) + 120);
+}
+
+export function sendWindowIsValid(
+	sendAt: string | null | undefined,
+	sendUntil: string | null | undefined,
+) {
+	return sendAtMinutes(sendUntil) >= sendAtMinutes(sendAt) + 1;
+}
+
+export function normalizeSendUntil(
+	sendAt: string | null | undefined,
+	sendUntil: string | null | undefined,
+) {
+	const start = normalizeSendAt(sendAt);
+	const end = sendUntil?.trim()
+		? normalizeSendAt(sendUntil)
+		: defaultSendUntil(start);
+	return sendAtMinutes(end) < sendAtMinutes(start) ? start : end;
+}
+
+export function windowSendAt(
+	seed: string,
+	sendAt: string | null | undefined,
+	sendUntil: string | null | undefined,
+) {
+	const start = sendAtMinutes(sendAt);
+	const end = sendAtMinutes(normalizeSendUntil(sendAt, sendUntil));
+	if (end <= start) return sendAtFromMinutes(start);
+	let hash = 2166136261;
+	for (let index = 0; index < seed.length; index += 1) {
+		hash ^= seed.charCodeAt(index);
+		hash = Math.imul(hash, 16777619);
+	}
+	const span = end - start;
+	return sendAtFromMinutes(start + ((hash >>> 0) % (span + 1)));
+}
+
 export function formatSendAt(value: string | null | undefined) {
 	const [hour, minute] = normalizeSendAt(value).split(":").map(Number);
 	return new Intl.DateTimeFormat("en-US", {

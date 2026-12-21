@@ -8,7 +8,8 @@
  *   npm run send-due -- --publish
  *
  * Run every 15 minutes (or more often) where this process can reach Azure SQL
- * and Service Bus. Every kind sends at its template sendAt (Eastern).
+ * and Service Bus. Monthly kinds send at sendAt (Eastern). Employee notes
+ * send at a stable random time inside that template's send window.
  * SendSkip must not already have a row for that recipient/day.
  * The App Service web app is not the scheduler.
  */

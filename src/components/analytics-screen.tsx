@@ -31,11 +31,11 @@ import {
 	summarizeByTemplate,
 } from "#/lib/engagement-export";
 import { actionErrorMessage, toastError } from "#/lib/toast";
+import { cn } from "#/lib/utils";
 import { getEmailAnalytics, getTemplates } from "#/server/functions";
 
 const ENGAGEMENT_TABS = [
 	{ id: "overview", label: "Overview" },
-	{ id: "templates", label: "By template" },
 	{ id: "recipients", label: "Recipients" },
 ] as const;
 
@@ -58,6 +58,66 @@ function shiftDate(iso: string, days: number) {
 
 function percent(value: number) {
 	return `${Math.round(value * 100)}%`;
+}
+
+function TemplateFilterCard({
+	name,
+	recipients,
+	openRate,
+	opens,
+	selected,
+	pending,
+	onSelect,
+}: {
+	name: string;
+	recipients: number;
+	openRate: number;
+	opens: number;
+	selected: boolean;
+	pending: boolean;
+	onSelect: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={selected}
+			onClick={onSelect}
+			className={cn(
+				"min-w-[13.5rem] flex-1 rounded-xl border bg-card p-4 text-left shadow-sm transition-colors",
+				selected
+					? "border-[var(--brand-orange)] bg-[color-mix(in_srgb,var(--brand-orange)_8%,var(--card))]"
+					: "border-border hover:border-[var(--brand-indigo)]",
+			)}
+		>
+			<p className="text-sm font-semibold leading-snug">{name}</p>
+			<dl className="mt-3 grid grid-cols-3 gap-2">
+				<div>
+					<dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+						Recipients
+					</dt>
+					<dd className="mt-0.5 text-lg font-semibold tabular-nums">
+						{pending ? "…" : recipients}
+					</dd>
+				</div>
+				<div>
+					<dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+						Open rate
+					</dt>
+					<dd className="mt-0.5 text-lg font-semibold tabular-nums">
+						{pending ? "…" : percent(openRate)}
+					</dd>
+				</div>
+				<div>
+					<dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+						Opens
+					</dt>
+					<dd className="mt-0.5 text-lg font-semibold tabular-nums">
+						{pending ? "…" : opens}
+					</dd>
+				</div>
+			</dl>
+		</button>
+	);
 }
 
 function EngagementChart({
@@ -345,148 +405,88 @@ export function AnalyticsScreen() {
 						</Card>
 					</div>
 				) : null}
-				{tab === "templates" ? (
-					<Card
-						id="engagement-panel-templates"
-						role="tabpanel"
-						aria-labelledby="engagement-tab-templates"
-						className="flex min-h-0 flex-1 flex-col overflow-hidden shadow-sm"
-					>
-						<CardHeader className="shrink-0 space-y-1 p-4 pb-2">
-							<CardTitle className="text-base">By template</CardTitle>
-							<CardDescription>
-								Every template is listed, including ones with no sends. Select a
-								row to scope Overview and Recipients.
-							</CardDescription>
-						</CardHeader>
-						<div className="min-h-0 flex-1 overflow-auto">
-							<Table>
-								<TableHeader className="sticky top-0 bg-card">
-									<TableRow>
-										<TableHead>Template</TableHead>
-										<TableHead className="text-right">Recipients</TableHead>
-										<TableHead className="text-right">Open rate</TableHead>
-										<TableHead className="text-right">Opens</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									<TableRow
-										data-state={report?.templateName ? undefined : "selected"}
-										className="cursor-pointer"
-										tabIndex={0}
-										aria-selected={!report?.templateName}
-										onClick={() => setTemplate(null)}
-										onKeyDown={(event) => {
-											if (event.key !== "Enter" && event.key !== " ") return;
-											event.preventDefault();
-											setTemplate(null);
-										}}
-									>
-										<TableCell className="font-medium">All templates</TableCell>
-										<TableCell className="text-right tabular-nums">
-											{analytics.isPending
-												? "…"
-												: (analytics.data?.recipients ?? 0)}
-										</TableCell>
-										<TableCell className="text-right tabular-nums">
-											{analytics.isPending
-												? "…"
-												: percent(analytics.data?.openRate ?? 0)}
-										</TableCell>
-										<TableCell className="text-right tabular-nums">
-											{analytics.isPending
-												? "…"
-												: (analytics.data?.totalOpens ?? 0)}
-										</TableCell>
-									</TableRow>
-									{catalog.isPending ? (
-										<TableRow>
-											<TableCell colSpan={4} className="text-muted-foreground">
-												Loading templates…
-											</TableCell>
-										</TableRow>
-									) : (
-										templates.map((row) => (
-											<TableRow
-												key={row.templateName}
-												data-state={
-													report?.templateName === row.templateName
-														? "selected"
-														: undefined
-												}
-												className="cursor-pointer"
-												tabIndex={0}
-												aria-selected={
-													report?.templateName === row.templateName
-												}
-												onClick={() => setTemplate(row.templateName)}
-												onKeyDown={(event) => {
-													if (event.key !== "Enter" && event.key !== " ")
-														return;
-													event.preventDefault();
-													setTemplate(row.templateName);
-												}}
-											>
-												<TableCell className="font-medium">
-													{row.templateName}
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{analytics.isPending ? "…" : row.recipients}
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{analytics.isPending ? "…" : percent(row.openRate)}
-												</TableCell>
-												<TableCell className="text-right tabular-nums">
-													{analytics.isPending ? "…" : row.totalOpens}
-												</TableCell>
-											</TableRow>
-										))
-									)}
-								</TableBody>
-							</Table>
-						</div>
-					</Card>
-				) : null}
 				{tab === "recipients" ? (
-					<Card
+					<div
 						id="engagement-panel-recipients"
 						role="tabpanel"
 						aria-labelledby="engagement-tab-recipients"
-						className="min-h-0 flex-1 overflow-auto shadow-sm"
+						className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto"
 					>
-						<Table className="min-w-[640px]">
-							<TableHeader className="sticky top-0 bg-card">
-								<TableRow>
-									<TableHead>Name</TableHead>
-									<TableHead>Template</TableHead>
-									<TableHead>Sent</TableHead>
-									<TableHead>Opens</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{(report?.sends ?? []).map((send) => (
-									<TableRow key={send.id}>
-										<TableCell>
-											<p className="font-medium">{send.recipientName}</p>
-											<p className="text-xs text-muted-foreground">
-												{send.recipientEmail}
-											</p>
-										</TableCell>
-										<TableCell>{send.templateName || "—"}</TableCell>
-										<TableCell>{formatTimestamp(send.queuedAt)}</TableCell>
-										<TableCell>{send.opens}</TableCell>
-									</TableRow>
-								))}
-								{report && report.sends.length === 0 ? (
+						<Card className="shrink-0 shadow-sm">
+							<CardHeader className="space-y-1 p-4 pb-2">
+								<CardTitle className="text-base">By template</CardTitle>
+								<CardDescription>
+									Every template is listed, including ones with no sends. Select
+									a card to filter this list and scope Overview.
+								</CardDescription>
+							</CardHeader>
+							<CardContent className="p-4 pt-2">
+								<div className="flex flex-wrap gap-3">
+									<TemplateFilterCard
+										name="All templates"
+										recipients={analytics.data?.recipients ?? 0}
+										openRate={analytics.data?.openRate ?? 0}
+										opens={analytics.data?.totalOpens ?? 0}
+										selected={!report?.templateName}
+										pending={analytics.isPending}
+										onSelect={() => setTemplate(null)}
+									/>
+									{catalog.isPending ? (
+										<p className="self-center text-sm text-muted-foreground">
+											Loading templates…
+										</p>
+									) : (
+										templates.map((row) => (
+											<TemplateFilterCard
+												key={row.templateName}
+												name={row.templateName}
+												recipients={row.recipients}
+												openRate={row.openRate}
+												opens={row.totalOpens}
+												selected={report?.templateName === row.templateName}
+												pending={analytics.isPending}
+												onSelect={() => setTemplate(row.templateName)}
+											/>
+										))
+									)}
+								</div>
+							</CardContent>
+						</Card>
+						<Card className="shrink-0 overflow-hidden shadow-sm">
+							<Table className="min-w-[640px]">
+								<TableHeader className="sticky top-0 bg-card">
 									<TableRow>
-										<TableCell colSpan={4} className="text-muted-foreground">
-											No messages queued in this range.
-										</TableCell>
+										<TableHead>Name</TableHead>
+										<TableHead>Template</TableHead>
+										<TableHead>Sent</TableHead>
+										<TableHead>Opens</TableHead>
 									</TableRow>
-								) : null}
-							</TableBody>
-						</Table>
-					</Card>
+								</TableHeader>
+								<TableBody>
+									{(report?.sends ?? []).map((send) => (
+										<TableRow key={send.id}>
+											<TableCell>
+												<p className="font-medium">{send.recipientName}</p>
+												<p className="text-xs text-muted-foreground">
+													{send.recipientEmail}
+												</p>
+											</TableCell>
+											<TableCell>{send.templateName || "—"}</TableCell>
+											<TableCell>{formatTimestamp(send.queuedAt)}</TableCell>
+											<TableCell>{send.opens}</TableCell>
+										</TableRow>
+									))}
+									{report && report.sends.length === 0 ? (
+										<TableRow>
+											<TableCell colSpan={4} className="text-muted-foreground">
+												No messages queued in this range.
+											</TableCell>
+										</TableRow>
+									) : null}
+								</TableBody>
+							</Table>
+						</Card>
+					</div>
 				) : null}
 			</div>
 		</AppShell>

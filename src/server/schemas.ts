@@ -41,6 +41,11 @@ export const saveTemplateSchema = z
 			.trim()
 			.regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a send time")
 			.default("09:00"),
+		sendUntil: z
+			.string()
+			.trim()
+			.regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a send window end")
+			.default("09:00"),
 		emailSubject: z.string().trim().min(1, "Enter an email subject").max(400),
 		emailBody: z.string().trim().min(1, "Enter an email body").max(20000),
 		weekendNote: z.string().trim().max(2000).default(""),
@@ -67,6 +72,13 @@ export const saveTemplateSchema = z
 				code: "custom",
 				path: ["anniversaryYears"],
 				message: "Add at least one milestone, such as 1, 5, or 10",
+			});
+		}
+		if (value.kind === "employee_day_of" && value.sendUntil <= value.sendAt) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["sendUntil"],
+				message: "Until must be at least one minute after From",
 			});
 		}
 	});

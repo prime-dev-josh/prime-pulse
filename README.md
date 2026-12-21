@@ -6,11 +6,15 @@ Mail is published to Azure Service Bus. `email-worker-fa` reads the queue and se
 
 ## Screens
 
-**Templates.** The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
+**Templates.** Fixed notes: employee birthday, employee anniversary, manager birthday, manager anniversary, business line leader birthday, business line leader anniversary, location birthday, location anniversary, CEO milestones, and a weekly new-hire digest. The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
 
-**Calendar.** Month view of who would receive a note. Nothing is mailed from Calendar.
+Employee birthday and anniversary notes use a From/Until send window in `America/New_York`. Until must be at least one minute after From. Each note sends at a stable random time in that window. Weekend wording is its own field. Insert `{{weekendNote}}` in the body; Pulse fills it only when the milestone falls on Saturday or Sunday.
 
-**Engagement.** Opens are image loads for messages queued in the selected range, America/New_York. Three tabs: Overview (recipients, open rate, total opens, and the daily chart), By template, and Recipients. By template lists every template, including ones with no sends. Selecting a row scopes Overview, Recipients, and the PDF and CSV exports. Show all clears that scope.
+The weekly new-hire digest sends every Friday. It lists everyone hired from Saturday through Friday, including the send day. To and CC are editable. Defaults are `kbergman@primeeng.com` and `jcopp@primeeng.com` on To, and `mqualls@primeeng.com` and `saul.bilancieri@primeeng.com` on CC. The list includes job title, office, and home address. `{{weekOf}}` is the Monday of that hire week. The default subject is `New hires for the week of {{weekOf}}`.
+
+**Calendar.** Month view of who would receive a note, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
+
+**Engagement.** Opens are image loads for messages queued in the selected range, America/New_York. Two tabs: Overview (recipients, open rate, total opens, and the daily chart) and Recipients. Recipients includes a By template row of cards that lists every template, including ones with no sends. Selecting a card scopes Overview, the recipient list, and the PDF and CSV exports. Show all clears that scope.
 
 ## Run locally
 
@@ -66,14 +70,14 @@ Send Test is available only when `NODE_ENV` is not `production`.
 
 ## Due mail
 
-Every template sends at its `sendAt` in `America/New_York`, on the day it is due. Employee day-of notes use that same clock. They are not spread across a later window.
+Monthly, location, and CEO templates send at `sendAt` in `America/New_York`, on the day they are due. Employee birthday and anniversary notes send at a stable random time inside that template's From/Until window, and only while the clock is still inside it. The weekly new-hire digest sends on Friday at its `sendAt`, listing hires from the Saturday six days earlier through that Friday. Digest lists are alphabetical by name.
 
 ```bash
 npm run send-due
 npm run send-due -- --publish
 ```
 
-The first command prints what is due and queues nothing. `--publish` queues each note, then records `SendSkip` so the same note is not queued again. Run it about every 15 minutes on a host that can reach Azure SQL and Service Bus. A run before `sendAt` exits with nothing to queue.
+The first command prints what is due and queues nothing. `--publish` queues each note, then records `SendSkip` so the same note is not queued again. Run it about every 15 minutes on a host that can reach Azure SQL and Service Bus. A run before `sendAt` queues nothing for that template. Employee notes also stay unqueued after Until.
 
 ## Production build
 

@@ -1,4 +1,4 @@
-import { formatDate, normalizeSendAt } from "#/lib/dates";
+import { formatDate, normalizeSendAt, normalizeSendUntil } from "#/lib/dates";
 import { type BodyMedia, pruneBodyMedia } from "#/lib/email-body";
 import {
 	descendantsOf,
@@ -104,6 +104,17 @@ EXEC sp_rename N'primepulse.EmailTemplate.recipientEmails', N'ccEmails', N'COLUM
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'emailMedia') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD emailMedia nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_media DEFAULT N'[]';`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'weekendNote') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD weekendNote nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_weekend DEFAULT N'';`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'sendWeekday') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD sendWeekday int NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_weekday DEFAULT (5);`,
+		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'sendUntil') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD sendUntil nvarchar(5) NULL;`,
+		`UPDATE [primepulse].[EmailTemplate]
+SET sendUntil = CASE
+		WHEN DATEADD(hour, 2, CONVERT(datetime, sendAt)) >= CONVERT(datetime, N'23:59')
+			THEN N'23:59'
+		ELSE LEFT(CONVERT(varchar(8), DATEADD(hour, 2, CONVERT(datetime, sendAt)), 108), 5)
+	END
+WHERE kind = N'employee_day_of' AND (sendUntil IS NULL OR LTRIM(RTRIM(sendUntil)) = N'');`,
+		`UPDATE [primepulse].[EmailTemplate]
+SET sendUntil = sendAt
+WHERE sendUntil IS NULL OR LTRIM(RTRIM(sendUntil)) = N'';`,
 		`UPDATE [primepulse].[EmailTemplate] SET sendAt = N'09:00' WHERE sendAt IS NULL;`,
 		`UPDATE [primepulse].[EmailTemplate]
 SET kind = CASE [type]
@@ -627,6 +638,10 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 			? storedCc.filter((item) => !isEmailAddress(item))
 			: storedCc,
 		sendAt: normalizeSendAt(String(row.sendAt ?? "")),
+		sendUntil: normalizeSendUntil(
+			String(row.sendAt ?? ""),
+			row.sendUntil == null ? null : String(row.sendUntil),
+		),
 		emailSubject: String(row.emailSubject ?? ""),
 		emailBody: String(row.emailBody ?? ""),
 		weekendNote: String(row.weekendNote ?? ""),
@@ -639,7 +654,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 
 const TEMPLATE_COLUMNS = `
 	id, [name] AS name, [type] AS type, kind, milestoneTypes, daysBeforeMonthStart,
-	anniversaryYears, toEmails, ccEmails, sendAt, sendWeekday, emailSubject, emailBody, weekendNote, emailMedia, enabled,
+	anniversaryYears, toEmails, ccEmails, sendAt, sendUntil, sendWeekday, emailSubject, emailBody, weekendNote, emailMedia, enabled,
 	CONVERT(varchar(33), createdAt, 126) AS createdAt,
 	CONVERT(varchar(33), updatedAt, 126) AS updatedAt
 `;
@@ -1028,6 +1043,13 @@ export async function saveTemplate(input: SaveTemplateInput) {
 		JSON.stringify(input.ccEmails),
 	);
 	request.input("sendAt", sql.NVarChar(5), normalizeSendAt(input.sendAt));
+	request.input(
+		"sendUntil",
+		sql.NVarChar(5),
+		kind === "employee_day_of"
+			? normalizeSendUntil(input.sendAt, input.sendUntil)
+			: normalizeSendAt(input.sendAt),
+	);
 	request.input("weekday", sql.Int, 5);
 	request.input("subject", sql.NVarChar(400), input.emailSubject);
 	request.input("body", sql.NVarChar(sql.MAX), input.emailBody);
@@ -1055,6 +1077,7 @@ export async function saveTemplate(input: SaveTemplateInput) {
 				toEmails = @toEmails,
 				ccEmails = @ccEmails,
 				sendAt = @sendAt,
+				sendUntil = @sendUntil,
 				sendWeekday = @weekday,
 				emailSubject = @subject,
 				emailBody = @body,
