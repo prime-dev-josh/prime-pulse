@@ -19,12 +19,17 @@ import {
 	ceoYearMarks,
 	fillPlaceholders,
 	firstName,
+	hireEventDate,
+	hireWindow,
 	locationMonthMarks,
 	managerMonthMarks,
+	newHireMarks,
 	nextCeoMonth,
 	parseIso,
 	todayIso,
 	toIso,
+	weekdayIso,
+	weekendNoteValue,
 	yearsOn,
 } from "#/lib/schedule";
 import type { EmailTemplate, EmployeeRow, MilestoneType } from "#/lib/types";
@@ -144,6 +149,41 @@ function collectTemplate(
 				),
 			);
 		}
+		return;
+	}
+	if (template.kind === "new_hire_weekly") {
+		if (weekdayIso(today) !== 5) return;
+		const window = hireWindow(today);
+		const people = employees.flatMap((employee) => {
+			const hired = hireEventDate(employee);
+			if (!hired || hired < window.start || hired > window.end) return [];
+			if (sent.has(`${template.id}|${employee.associateOID}|hire|${hired}`)) {
+				return [];
+			}
+			return [employee];
+		});
+		if (!people.length) {
+			plan.skippedEmpty += 1;
+			return;
+		}
+		const marks = newHireMarks(people, today, formatDate);
+		const recipients = template.toEmails.filter(isEmailAddress);
+		pushMessage(
+			plan,
+			sent,
+			messageForCohort(
+				template,
+				null,
+				employees,
+				marks,
+				"hire",
+				today,
+				origin,
+				ceoEmails,
+				recipients,
+				"newhire",
+			),
+		);
 		return;
 	}
 	const monthly = monthlyWindow(template.daysBeforeMonthStart, today);
@@ -290,7 +330,13 @@ function messageForEmployee(
 		month: "",
 		count: 1,
 		employeeList: "",
+		weekendNote: "",
 	};
+	values.weekendNote = weekendNoteValue(
+		template.weekendNote,
+		milestoneDate,
+		values,
+	);
 	return compose(
 		template,
 		values,

@@ -26,7 +26,7 @@ const SOFT = "#f6f6f9";
 const FONT = EMAIL_FONT;
 const TAGLINE = "We Make Everything Around Us Better.";
 const SITE = "www.primeeng.com";
-const LIST_LINE = /^•\s+(.+?)\s+[—–-]\s+(birthday|anniversary)\s+(.+)$/i;
+const LIST_LINE = /^•\s+(.+?)\s+[—–-]\s+(birthday|anniversary|hired)\s+(.+)$/i;
 
 /** srcDoc needs a doctype so the 640px card is honored. The queued body stays a fragment for the worker wrapper. */
 export function emailPreviewSrcDoc(fragment: string) {
@@ -146,10 +146,12 @@ function renderBodyHtml(
 
 type EmployeeListRow = {
 	name: string;
-	kind: "birthday" | "anniversary";
+	kind: "birthday" | "anniversary" | "hired";
 	date: string;
 	years: string;
 	office: string;
+	address: string;
+	title: string;
 };
 
 function parseEmployeeList(text: string): {
@@ -169,8 +171,7 @@ function parseEmployeeList(text: string): {
 		start = 1;
 	}
 	if (start >= lines.length) return null;
-	const groups: Array<{ heading: string | null; rows: EmployeeListRow[] }> =
-		[];
+	const groups: Array<{ heading: string | null; rows: EmployeeListRow[] }> = [];
 	let heading: string | null = null;
 	let rows: EmployeeListRow[] = [];
 	for (const line of lines.slice(start)) {
@@ -195,10 +196,13 @@ function parseEmployeeListLine(line: string): EmployeeListRow | null {
 	if (!match) return null;
 	let rest = match[3]?.trim() ?? "";
 	let office = "";
-	const officeAt = rest.lastIndexOf(" · ");
-	if (officeAt >= 0) {
-		office = rest.slice(officeAt + 3).trim();
-		rest = rest.slice(0, officeAt).trim();
+	const kind = match[2]?.toLowerCase();
+	if (kind !== "hired") {
+		const officeAt = rest.lastIndexOf(" · ");
+		if (officeAt >= 0) {
+			office = rest.slice(officeAt + 3).trim();
+			rest = rest.slice(0, officeAt).trim();
+		}
 	}
 	let years = "";
 	const yearsMatch = /\s+\((\d+)\s+years?\)$/i.exec(rest);
@@ -206,12 +210,27 @@ function parseEmployeeListLine(line: string): EmployeeListRow | null {
 		years = yearsMatch[1] ?? "";
 		rest = rest.slice(0, yearsMatch.index).trim();
 	}
-	const kind = match[2]?.toLowerCase();
-	if (kind !== "birthday" && kind !== "anniversary") return null;
+	if (kind !== "birthday" && kind !== "anniversary" && kind !== "hired") {
+		return null;
+	}
 	const name = match[1]?.trim() ?? "";
+	let address = "";
+	let title = "";
+	if (kind === "hired") {
+		const parts = rest.split(" · ").map((part) => part.trim());
+		rest = parts[0] ?? "";
+		if (parts.length >= 4) {
+			title = parts[1] ?? "";
+			office = parts[2] ?? "";
+			address = parts.slice(3).join(" · ");
+		} else {
+			office = parts[1] ?? "";
+			address = parts.slice(2).join(" · ");
+		}
+	}
 	const date = rest;
 	if (!name || !date) return null;
-	return { name, kind, date, years, office };
+	return { name, kind, date, years, office, address, title };
 }
 
 function renderEmployeeTable(
@@ -222,19 +241,36 @@ function renderEmployeeTable(
 	const rows = groups.flatMap((group) => group.rows);
 	const showYears = rows.some((row) => row.years);
 	const showKind = new Set(rows.map((row) => row.kind)).size > 1;
+	const showHirePlace = rows.every((row) => row.kind === "hired");
 	const showPlace = groups.every((group) => !group.heading);
 	const columns = [
 		{
 			key: "name",
 			label: "Teammate",
-			width: showKind || showYears ? "24%" : showPlace ? "36%" : "62%",
+			width: showHirePlace
+				? "18%"
+				: showKind || showYears
+					? "24%"
+					: showPlace
+						? "36%"
+						: "62%",
 		},
 		...(showKind ? [{ key: "kind", label: "Milestone", width: "16%" }] : []),
-		{ key: "date", label: "Date", width: showPlace ? "20%" : "38%" },
+		...(showHirePlace ? [{ key: "title", label: "Title", width: "18%" }] : []),
+		{
+			key: "date",
+			label: showHirePlace ? "Hire date" : "Date",
+			width: showHirePlace ? "16%" : showPlace ? "20%" : "38%",
+		},
 		...(showYears ? [{ key: "years", label: "Years", width: "10%" }] : []),
-		...(showPlace
-			? [{ key: "office", label: listPlaceLabel, width: "auto" }]
-			: []),
+		...(showHirePlace
+			? [
+					{ key: "office", label: "Office", width: "20%" },
+					{ key: "address", label: "Address", width: "auto" },
+				]
+			: showPlace
+				? [{ key: "office", label: listPlaceLabel, width: "auto" }]
+				: []),
 	] as const;
 	const title = titleOverride?.trim() || tableTitle(rows);
 	const head = columns
@@ -254,10 +290,17 @@ function renderEmployeeTable(
 					const bg = index % 2 === 0 ? "#ffffff" : SOFT;
 					const values: Record<string, string> = {
 						name: row.name,
-						kind: row.kind === "birthday" ? "Birthday" : "Anniversary",
+						kind:
+							row.kind === "birthday"
+								? "Birthday"
+								: row.kind === "hired"
+									? "New hire"
+									: "Anniversary",
 						date: row.date,
 						years: row.years || "—",
 						office: row.office || "—",
+						address: row.address || "—",
+						title: row.title || "—",
 					};
 					const cells = columns
 						.map((column) => {
@@ -282,6 +325,7 @@ function renderEmployeeTable(
 
 function tableTitle(rows: EmployeeListRow[]) {
 	const kinds = new Set(rows.map((row) => row.kind));
+	if (kinds.size === 1 && kinds.has("hired")) return "New hires";
 	if (kinds.size === 1 && kinds.has("birthday")) return "Birthdays";
 	if (
 		kinds.size === 1 &&

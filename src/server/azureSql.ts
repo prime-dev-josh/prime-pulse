@@ -2,7 +2,10 @@ import { AzureCliCredential, ManagedIdentityCredential } from "@azure/identity";
 import sql from "mssql";
 
 const TOKEN_SCOPE = "https://database.windows.net/.default";
-const DATABASE = process.env.AZURE_SQL_DATABASE?.trim() || "atg-requirements";
+const PULSE_DATABASE =
+	process.env.AZURE_SQL_DATABASE?.trim() || "atg-requirements";
+const EMPLOYEE_DATABASE =
+	process.env.AZURE_SQL_EMPLOYEE_DATABASE?.trim() || "analytics-prod";
 const SERVERS = [
 	process.env.AZURE_SQL_SERVER?.trim(),
 	"sql-primeae-eastus2.database.windows.net",
@@ -23,9 +26,13 @@ type SqlPool = {
 	close: () => Promise<void>;
 };
 
-let pool: SqlPool | null = null;
-let poolExpiresAt = 0;
-let connecting: Promise<SqlPool> | null = null;
+type CachedPool = {
+	pool: SqlPool | null;
+	expiresAt: number;
+	connecting: Promise<SqlPool> | null;
+};
+
+const pools = new Map<string, CachedPool>();
 
 function inAzure() {
 	return Boolean(
@@ -69,13 +76,26 @@ function retire(stale: SqlPool) {
 	}, RETIRED_POOL_CLOSE_MS);
 }
 
-async function connect(): Promise<SqlPool> {
+function cacheFor(database: string) {
+	const existing = pools.get(database);
+	if (existing) return existing;
+	const created: CachedPool = {
+		pool: null,
+		expiresAt: 0,
+		connecting: null,
+	};
+	pools.set(database, created);
+	return created;
+}
+
+async function connect(database: string): Promise<SqlPool> {
+	const cache = cacheFor(database);
 	const token = await accessToken();
 	let last: unknown;
 	for (const server of SERVERS) {
 		const next = new sql.ConnectionPool({
 			server,
-			database: DATABASE,
+			database,
 			port: 1433,
 			connectionTimeout: 20_000,
 			requestTimeout: 120_000,
@@ -91,9 +111,9 @@ async function connect(): Promise<SqlPool> {
 		});
 		try {
 			const connected = await next.connect();
-			const previous = pool;
-			pool = connected;
-			poolExpiresAt = token.expiresOnTimestamp;
+			const previous = cache.pool;
+			cache.pool = connected;
+			cache.expiresAt = token.expiresOnTimestamp;
 			if (previous && previous !== connected) retire(previous);
 			return connected;
 		} catch (err) {
@@ -108,8 +128,20 @@ async function connect(): Promise<SqlPool> {
 	const reason = last instanceof Error ? last.message : "unknown error";
 	const identity = tokenIdentity(token.token);
 	throw new Error(
-		`Could not connect to Azure SQL ${DATABASE} as ${identity}. ${reason}`,
+		`Could not connect to Azure SQL ${database} as ${identity}. ${reason}`,
 	);
+}
+
+async function sqlPoolFor(database: string): Promise<SqlPool> {
+	const cache = cacheFor(database);
+	const fresh = cache.expiresAt - Date.now() > TOKEN_REFRESH_MARGIN_MS;
+	if (cache.pool?.connected && fresh) return cache.pool;
+	if (!cache.connecting) {
+		cache.connecting = connect(database).finally(() => {
+			cache.connecting = null;
+		});
+	}
+	return cache.connecting;
 }
 
 export async function localCliEmail() {
@@ -124,14 +156,11 @@ export async function localCliEmail() {
 }
 
 export async function sqlPool(): Promise<SqlPool> {
-	const fresh = poolExpiresAt - Date.now() > TOKEN_REFRESH_MARGIN_MS;
-	if (pool?.connected && fresh) return pool;
-	if (!connecting) {
-		connecting = connect().finally(() => {
-			connecting = null;
-		});
-	}
-	return connecting;
+	return sqlPoolFor(PULSE_DATABASE);
+}
+
+export async function employeeSqlPool(): Promise<SqlPool> {
+	return sqlPoolFor(EMPLOYEE_DATABASE);
 }
 
 export { sql };

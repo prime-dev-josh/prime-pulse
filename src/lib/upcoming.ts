@@ -15,15 +15,21 @@ import {
 	addDays,
 	clampDay,
 	compareIso,
+	comparePeopleByName,
 	employeeListText,
 	fillPlaceholders,
 	firstName,
+	hireEventDate,
+	hireWindow,
 	locationMonthMarks,
 	monthLabel,
+	newHireMarks,
 	nextCeoMonth,
 	nextMonthDay,
+	nextWeekday,
 	parseIso,
 	toIso,
+	weekendNoteValue,
 	yearsOn,
 } from "#/lib/schedule";
 import type {
@@ -106,11 +112,7 @@ function peopleInMonth(
 		const person = personEvent(employee, milestoneType, onIso, source);
 		if (person) people.push(person);
 	}
-	people.sort(
-		(a, b) =>
-			a.date.localeCompare(b.date) ||
-			a.displayName.localeCompare(b.displayName),
-	);
+	people.sort(comparePeopleByName);
 	return people;
 }
 
@@ -156,7 +158,7 @@ function employeeDaySends(
 			sendAt: normalizeSendAt(template.sendAt),
 			recipientName: employee.displayName,
 			recipientEmails: uniqueEmails([employee.email]),
-			summary: `${milestoneType} on ${formatDate(sendDate)}`,
+			summary: `${milestoneType === "birthday" ? "Birthday" : "Anniversary"} on ${formatDate(sendDate)}`,
 			emailMedia: template.emailMedia,
 			...rendered(template, {
 				employeeName: employee.displayName,
@@ -164,6 +166,13 @@ function employeeDaySends(
 				date: formatDate(sendDate),
 				years: person.years,
 				office: employee.officeName ?? "",
+				weekendNote: weekendNoteValue(template.weekendNote, sendDate, {
+					employeeName: employee.displayName,
+					firstName: firstName(employee.displayName),
+					date: formatDate(sendDate),
+					years: person.years,
+					office: employee.officeName ?? "",
+				}),
 			}),
 			employees: [person],
 		});
@@ -313,6 +322,56 @@ function locationMonthSends(
 	return send ? [send] : [];
 }
 
+function newHireWeekSends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+) {
+	const sends: UpcomingSend[] = [];
+	const horizon = addDays(fromIso, HORIZON_DAYS);
+	let sendDate = nextWeekday(fromIso, 5);
+	while (compareIso(sendDate, horizon) <= 0) {
+		const window = hireWindow(sendDate);
+		const people: UpcomingPerson[] = [];
+		for (const employee of employees) {
+			const hired = hireEventDate(employee);
+			if (!hired || hired < window.start || hired > window.end) continue;
+			people.push({
+				associateOID: employee.associateOID,
+				displayName: employee.displayName,
+				email: employee.email,
+				milestoneType: "hire",
+				date: hired,
+				years: null,
+				officeName: employee.officeName,
+				homeAddress: employee.homeAddress,
+				jobTitle: employee.jobTitle,
+			});
+		}
+		people.sort(comparePeopleByName);
+		if (people.length) {
+			const marks = newHireMarks(employees, sendDate, formatDate);
+			sends.push({
+				id: `${template.id}:newhire:${sendDate}`,
+				templateId: template.id,
+				templateName: template.name,
+				kind: template.kind,
+				sendDate,
+				sendAt: normalizeSendAt(template.sendAt),
+				recipientName: "New hires",
+				recipientEmails: uniqueEmails(template.toEmails),
+				summary: `${people.length} new hire${people.length === 1 ? "" : "s"} through ${formatDate(sendDate)}`,
+				emailMedia: template.emailMedia,
+				...rendered(template, marks),
+				employees: people,
+				cohortMonth: marks.endDate,
+			});
+		}
+		sendDate = addDays(sendDate, 7);
+	}
+	return sends;
+}
+
 function ceoMonthSends(
 	template: EmailTemplate,
 	employees: EmployeeRow[],
@@ -344,11 +403,7 @@ function ceoMonthSends(
 			officeName: employee.homeAddress,
 		});
 	}
-	people.sort(
-		(a, b) =>
-			a.date.localeCompare(b.date) ||
-			a.displayName.localeCompare(b.displayName),
-	);
+	people.sort(comparePeopleByName);
 	const ceo = findCeo(employees, ceoEmails[0] ?? DEFAULT_CEO_EMAIL);
 	const send = monthlySend(
 		template,
@@ -389,6 +444,8 @@ export function upcomingSends(
 			sends.push(...bllMonthSends(template, employees, fromIso));
 		} else if (template.kind === "location_monthly") {
 			sends.push(...locationMonthSends(template, employees, fromIso));
+		} else if (template.kind === "new_hire_weekly") {
+			sends.push(...newHireWeekSends(template, employees, fromIso));
 		} else {
 			sends.push(...ceoMonthSends(template, employees, fromIso, ceoEmails));
 		}
@@ -402,6 +459,43 @@ export function upcomingSends(
 
 function skipIdentity(templateId: number, person: UpcomingPerson) {
 	return `${templateId}|${person.associateOID}|${person.milestoneType}|${person.date.slice(0, 10)}`;
+}
+
+function refreshNewHireSend(
+	send: UpcomingSend,
+	people: UpcomingPerson[],
+	template: EmailTemplate | undefined,
+): UpcomingSend {
+	const summary = `${people.length} new hire${people.length === 1 ? "" : "s"} through ${formatDate(send.sendDate)}`;
+	if (!template) return { ...send, employees: people, summary };
+	const marks = newHireMarks(
+		people.map((person) => ({
+			associateOID: person.associateOID,
+			displayName: person.displayName,
+			email: person.email,
+			anniversaryDate: person.date,
+			anniversarySource: null,
+			hireDate: person.date,
+			seniorityDate: person.date,
+			birthDate: null,
+			managerOID: null,
+			managerName: null,
+			managerEmail: null,
+			officeCode: null,
+			officeName: person.officeName ?? null,
+			officeState: null,
+			homeAddress: person.homeAddress ?? null,
+			jobTitle: person.jobTitle ?? null,
+		})),
+		send.sendDate,
+		formatDate,
+	);
+	return {
+		...send,
+		employees: people,
+		summary,
+		...rendered(template, marks),
+	};
 }
 
 function refreshMonthlySend(
@@ -487,7 +581,9 @@ export function applySendSkips(
 		next.push(
 			send.kind === "employee_day_of"
 				? { ...send, employees: kept }
-				: refreshMonthlySend(send, kept, templatesById.get(send.templateId)),
+				: send.kind === "new_hire_weekly"
+					? refreshNewHireSend(send, kept, templatesById.get(send.templateId))
+					: refreshMonthlySend(send, kept, templatesById.get(send.templateId)),
 		);
 	}
 	skipped.sort(

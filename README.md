@@ -1,6 +1,6 @@
 # Prime Pulse
 
-Prime Pulse previews and sends Prime AE milestone email from ADP employees in Azure SQL (`atg-requirements`, schema `primepulse`). Templates, Calendar, and Engagement are the three screens.
+Prime Pulse previews and sends Prime AE milestone email from ADP employees in Azure SQL (`analytics-prod`, `adp.Employee`). Templates, skips, and engagement stay in `atg-requirements`, schema `primepulse`. Templates, Calendar, and Engagement are the three screens.
 
 Mail is published to Azure Service Bus. `email-worker-fa` reads the queue and sends it. Opens stay on Pulse pixels (`/t/o`). The website is not the scheduler. `npm run send-due` is.
 
@@ -33,7 +33,8 @@ The app is at http://localhost:3000. `az login` is how local SQL calls get a tok
 | `PUBLIC_APP_ORIGIN` | To track | Origin baked into open pixels and tracked links. Local: `http://localhost:3000`. Production: the public site URL, no trailing slash. `send-due` has no browser request, so an empty value publishes with no tracking row. |
 | `PRIME_CEO_EMAIL` | No | CEO mailbox for CEO notes and `{{ceoEmail}}` CC. Defaults to `kbergman@primeeng.com`. |
 | `AZURE_SQL_SERVER` | No | Defaults to `sql-primeae-eastus2.database.windows.net`. |
-| `AZURE_SQL_DATABASE` | No | Defaults to `atg-requirements`. |
+| `AZURE_SQL_DATABASE` | No | Pulse tables. Defaults to `atg-requirements`. |
+| `AZURE_SQL_EMPLOYEE_DATABASE` | No | Read-only employee roster. Defaults to `analytics-prod`. |
 | `AZURE_CLIENT_ID` | On App Service | Client id of the user-assigned managed identity. Leave unset locally. |
 
 ```bash
@@ -51,12 +52,13 @@ PUBLIC_APP_ORIGIN=http://localhost:3000
 # Optional. Defaults match the Azure SQL setup above.
 # AZURE_SQL_SERVER=sql-primeae-eastus2.database.windows.net
 # AZURE_SQL_DATABASE=atg-requirements
+# AZURE_SQL_EMPLOYEE_DATABASE=analytics-prod
 
 # App Service only, when the identity is user-assigned.
 # AZURE_CLIENT_ID=
 ```
 
-SQL still uses `az login` locally and the managed identity on App Service. `scripts/grant-app-identity.sql` is the SQL grant for the current Pulse identity.
+SQL still uses `az login` locally and the managed identity on App Service. `scripts/grant-app-identity.sql` is the SQL grant for the current Pulse identity. The identity needs reader access on `analytics-prod` and the existing Pulse roles on `atg-requirements`. `analytics-prod.adp.Employee` has no birth date, so birthday notes still read `person_birthDate` from `atg-requirements.adp.Employee`, matched on `workerID_idValue` = `AssociateId`.
 
 Send Test and `--publish` put `{ Subject, Body, Recipients, CcRecipients }` on the queue as one JSON object. `email-worker-fa` binds that to `EmailMessage` and sends it. Pulse does not call Microsoft Graph.
 

@@ -20,6 +20,7 @@ export const templateKind = z.enum([
 	"bll_monthly",
 	"location_monthly",
 	"ceo_anniversary",
+	"new_hire_weekly",
 ]);
 
 export const saveTemplateSchema = z
@@ -28,6 +29,7 @@ export const saveTemplateSchema = z
 		name: z.string().trim().min(1, "Enter a template name").max(200),
 		kind: templateKind,
 		daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+		sendWeekday: z.number().int().min(0).max(6).default(5),
 		anniversaryYears: z.array(z.number().int().min(1).max(80)).default([]),
 		toEmails: z.array(email).max(50).default([]),
 		ccEmails: z
@@ -41,6 +43,7 @@ export const saveTemplateSchema = z
 			.default("09:00"),
 		emailSubject: z.string().trim().min(1, "Enter an email subject").max(400),
 		emailBody: z.string().trim().min(1, "Enter an email body").max(20000),
+		weekendNote: z.string().trim().max(2000).default(""),
 		emailMedia: z
 			.array(
 				z.object({
@@ -100,7 +103,7 @@ export const sendTestSchema = z.object({
 export const sendSkipSchema = z.object({
 	templateId: z.number().int().positive(),
 	associateOID: z.string().trim().min(1).max(128),
-	milestoneType: z.enum(["birthday", "anniversary"]),
+	milestoneType: z.enum(["birthday", "anniversary", "hire"]),
 	milestoneDate: z
 		.string()
 		.trim()
@@ -137,6 +140,10 @@ export const managerPreviewSchema = z.object({
 	managerOid: z.string().trim().max(128).optional(),
 	milestoneType: z.enum(["birthday", "anniversary"]),
 	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+});
+
+export const newHirePreviewSchema = z.object({
+	sendWeekday: z.number().int().min(0).max(6).default(5),
 });
 
 export type SaveTemplateInput = z.infer<typeof saveTemplateSchema>;

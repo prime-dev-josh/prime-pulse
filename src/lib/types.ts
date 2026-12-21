@@ -2,14 +2,15 @@ import type { BodyMedia } from "#/lib/email-body";
 
 export type { BodyMedia };
 
-export type MilestoneType = "anniversary" | "birthday";
+export type MilestoneType = "anniversary" | "birthday" | "hire";
 
 export type TemplateKind =
 	| "employee_day_of"
 	| "manager_monthly"
 	| "bll_monthly"
 	| "location_monthly"
-	| "ceo_anniversary";
+	| "ceo_anniversary"
+	| "new_hire_weekly";
 
 export type AnniversarySource = "originalHireDate" | "seniorityDate";
 
@@ -19,6 +20,7 @@ export type EmployeeRow = {
 	email: string | null;
 	anniversaryDate: string | null;
 	anniversarySource: AnniversarySource | null;
+	hireDate: string | null;
 	seniorityDate: string | null;
 	birthDate: string | null;
 	managerOID: string | null;
@@ -28,6 +30,7 @@ export type EmployeeRow = {
 	officeName: string | null;
 	officeState: string | null;
 	homeAddress: string | null;
+	jobTitle: string | null;
 };
 
 export type UpcomingPerson = {
@@ -38,6 +41,8 @@ export type UpcomingPerson = {
 	date: string;
 	years: number | null;
 	officeName?: string | null;
+	homeAddress?: string | null;
+	jobTitle?: string | null;
 };
 
 export type UpcomingSend = {
@@ -82,12 +87,14 @@ export type EmailTemplate = {
 	kind: TemplateKind;
 	milestoneTypes: MilestoneType;
 	daysBeforeMonthStart: number;
+	sendWeekday: number;
 	anniversaryYears: number[];
 	toEmails: string[];
 	ccEmails: string[];
 	sendAt: string;
 	emailSubject: string;
 	emailBody: string;
+	weekendNote: string;
 	emailMedia: BodyMedia[];
 	enabled: boolean;
 	createdAt: string;
@@ -96,6 +103,16 @@ export type EmailTemplate = {
 
 export const DEFAULT_ANNIVERSARY_YEARS = [1, 5, 10, 15, 20, 25, 30];
 export const DEFAULT_SEND_AT = "09:00";
+export const DEFAULT_SEND_WEEKDAY = 5;
+export const WEEKDAYS = [
+	{ value: 0, label: "Sunday", short: "Sun" },
+	{ value: 1, label: "Monday", short: "Mon" },
+	{ value: 2, label: "Tuesday", short: "Tue" },
+	{ value: 3, label: "Wednesday", short: "Wed" },
+	{ value: 4, label: "Thursday", short: "Thu" },
+	{ value: 5, label: "Friday", short: "Fri" },
+	{ value: 6, label: "Saturday", short: "Sat" },
+] as const;
 
 export const TEMPLATE_KIND_COPY: Record<
 	TemplateKind,
@@ -130,6 +147,11 @@ export const TEMPLATE_KIND_COPY: Record<
 		label: "CEO Milestones",
 		blurb: "Sent to the CEO on milestones you choose.",
 	},
+	new_hire_weekly: {
+		tab: "New Hires",
+		label: "New Hires Weekly",
+		blurb: "One Friday note of everyone hired from Saturday through Friday.",
+	},
 };
 
 export function isCeoKind(kind: TemplateKind) {
@@ -138,6 +160,14 @@ export function isCeoKind(kind: TemplateKind) {
 
 export function isLocationKind(kind: TemplateKind) {
 	return kind === "location_monthly";
+}
+
+export function isNewHireKind(kind: TemplateKind) {
+	return kind === "new_hire_weekly";
+}
+
+export function isAddressListKind(kind: TemplateKind) {
+	return kind === "location_monthly" || kind === "new_hire_weekly";
 }
 
 export function isFixedRecipientKind(kind: TemplateKind) {
@@ -157,8 +187,18 @@ export function milestoneTypeForTemplate(template: {
 	milestoneTypes: MilestoneType | string | null | undefined;
 }): MilestoneType {
 	if (template.kind === "ceo_anniversary") return "anniversary";
+	if (template.kind === "new_hire_weekly") return "hire";
 	return template.milestoneTypes === "birthday" ? "birthday" : "anniversary";
 }
+
+export const NEW_HIRE_DEFAULT_TO = [
+	"kbergman@primeeng.com",
+	"jcopp@primeeng.com",
+];
+export const NEW_HIRE_DEFAULT_CC = [
+	"mqualls@primeeng.com",
+	"saul.bilancieri@primeeng.com",
+];
 
 export const FIXED_TEMPLATES: Array<{
 	kind: TemplateKind;
@@ -166,6 +206,8 @@ export const FIXED_TEMPLATES: Array<{
 	defaultName: string;
 	defaultSubject: string;
 	defaultBody: string;
+	defaultToEmails?: string[];
+	defaultCcEmails?: string[];
 }> = [
 	{
 		kind: "employee_day_of",
@@ -239,9 +281,23 @@ export const FIXED_TEMPLATES: Array<{
 		defaultBody:
 			"These teammates are marking milestones in {{month}}:\n\n{{employeeList}}",
 	},
+	{
+		kind: "new_hire_weekly",
+		milestoneTypes: "hire",
+		defaultName: "Weekly New Hire Digest",
+		defaultSubject: "New hires for the week of {{weekOf}}",
+		defaultBody:
+			"Hi,\n\nThese teammates joined Prime AE from {{startDate}} through {{endDate}}:\n\n{{employeeList}}",
+		defaultToEmails: NEW_HIRE_DEFAULT_TO,
+		defaultCcEmails: NEW_HIRE_DEFAULT_CC,
+	},
 ];
 
-export const MILESTONE_ORDER: MilestoneType[] = ["birthday", "anniversary"];
+export const MILESTONE_ORDER: MilestoneType[] = [
+	"birthday",
+	"anniversary",
+	"hire",
+];
 
 export const MILESTONE_BADGE: Record<
 	MilestoneType,
@@ -254,5 +310,9 @@ export const MILESTONE_BADGE: Record<
 	anniversary: {
 		label: "Anniversary",
 		className: "bg-[var(--brand-indigo)] text-white",
+	},
+	hire: {
+		label: "New hire",
+		className: "bg-[var(--brand-jade,#00ad72)] text-white",
 	},
 };

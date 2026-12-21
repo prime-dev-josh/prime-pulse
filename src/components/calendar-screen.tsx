@@ -46,6 +46,7 @@ const filters: Array<{
 	{ id: "bll_monthly", label: "BL Leader" },
 	{ id: "location_monthly", label: "Location" },
 	{ id: "ceo_anniversary", label: "CEO" },
+	{ id: "new_hire_weekly", label: "New Hires" },
 ];
 
 function csvCell(value: string) {

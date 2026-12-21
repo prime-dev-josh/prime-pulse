@@ -57,17 +57,22 @@ import {
 	fillPlaceholders,
 	PLACEHOLDERS,
 	previewPlaceholders,
+	SAMPLE_EMPLOYEE_DATE,
+	weekendNoteValue,
 } from "#/lib/schedule";
 import { actionErrorMessage, toastAction, toastError } from "#/lib/toast";
 import type { EmailTemplate, MilestoneType, TemplateKind } from "#/lib/types";
 import {
 	DEFAULT_ANNIVERSARY_YEARS,
 	DEFAULT_SEND_AT,
+	DEFAULT_SEND_WEEKDAY,
+	isAddressListKind,
 	isCeoKind,
 	isFixedRecipientKind,
-	isLocationKind,
 	isMonthlyKind,
 	MILESTONE_BADGE,
+	NEW_HIRE_DEFAULT_CC,
+	NEW_HIRE_DEFAULT_TO,
 	TEMPLATE_KIND_COPY,
 } from "#/lib/types";
 import { cn } from "#/lib/utils";
@@ -78,6 +83,7 @@ import {
 	getEmployeeOptions,
 	getLocationPreview,
 	getManagerPreview,
+	getNewHirePreview,
 	getTemplates,
 	prepareTemplateTest,
 	saveEmailTemplate,
@@ -155,12 +161,14 @@ type FormState = {
 	kind: TemplateKind;
 	milestoneTypes: MilestoneType;
 	daysBeforeMonthStart: number;
+	sendWeekday: number;
 	anniversaryYearsText: string;
 	toText: string;
 	recipientText: string;
 	sendAt: string;
 	emailSubject: string;
 	emailBody: string;
+	weekendNote: string;
 	emailMedia: BodyMedia[];
 };
 
@@ -170,11 +178,14 @@ const KINDS: TemplateKind[] = [
 	"bll_monthly",
 	"location_monthly",
 	"ceo_anniversary",
+	"new_hire_weekly",
 ];
 
 function defaultSubject(kind: TemplateKind) {
 	if (kind === "employee_day_of") return "Happy {{firstName}}";
 	if (isMonthlyKind(kind)) return "Upcoming milestones in {{month}}";
+	if (kind === "new_hire_weekly")
+		return "New hires for the week of {{weekOf}}";
 	return "Milestones in {{month}}";
 }
 
@@ -191,6 +202,9 @@ function defaultBody(kind: TemplateKind) {
 	if (kind === "location_monthly") {
 		return "Hi,\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
+	if (kind === "new_hire_weekly") {
+		return "Hi,\n\nThese teammates joined Prime AE from {{startDate}} through {{endDate}}:\n\n{{employeeList}}";
+	}
 	return "These teammates are marking milestones in {{month}}:\n\n{{employeeList}}";
 }
 
@@ -200,12 +214,15 @@ function emptyForm(kind: TemplateKind = "employee_day_of"): FormState {
 		kind,
 		milestoneTypes: kind === "ceo_anniversary" ? "anniversary" : "birthday",
 		daysBeforeMonthStart: 14,
+		sendWeekday: DEFAULT_SEND_WEEKDAY,
 		anniversaryYearsText: DEFAULT_ANNIVERSARY_YEARS.join(", "),
-		toText: "",
-		recipientText: "",
+		toText: kind === "new_hire_weekly" ? NEW_HIRE_DEFAULT_TO.join("\n") : "",
+		recipientText:
+			kind === "new_hire_weekly" ? NEW_HIRE_DEFAULT_CC.join("\n") : "",
 		sendAt: DEFAULT_SEND_AT,
 		emailSubject: defaultSubject(kind),
 		emailBody: defaultBody(kind),
+		weekendNote: "",
 		emailMedia: [],
 	};
 }
@@ -258,6 +275,9 @@ function templateBlurb(kind: TemplateKind, type: MilestoneType) {
 			return "Sent to the addresses you add ahead of the month, listing upcoming birthdays by state.";
 		return "Sent to the addresses you add ahead of the month, listing upcoming work anniversaries by state.";
 	}
+	if (kind === "new_hire_weekly") {
+		return "Sent every Friday to the addresses you add, listing everyone hired from Saturday through Friday.";
+	}
 	return TEMPLATE_KIND_COPY[kind].blurb;
 }
 
@@ -270,6 +290,11 @@ function ruleSummary(template: EmailTemplate) {
 	const at = `at ${formatSendAt(template.sendAt)} ET`;
 	if (template.kind === "employee_day_of") {
 		return `To the employee, on the day of their ${employeeTypeLabel(template.milestoneTypes)}, ${at}.`;
+	}
+	if (template.kind === "new_hire_weekly") {
+		const addresses = template.toEmails.filter(isEmailAddress);
+		const to = addresses.length ? addresses.join(", ") : "addresses you add";
+		return `To ${to}, every Friday, ${at}, listing everyone hired from Saturday through Friday.`;
 	}
 	if (isMonthlyKind(template.kind)) {
 		const focus =
@@ -455,7 +480,7 @@ export function TemplatesScreen() {
 		...toParsed.invalid,
 		...toParsed.emails.filter((item) => !isEmailAddress(item)),
 	];
-	const invalid = isLocationKind(form.kind)
+	const invalid = isAddressListKind(form.kind)
 		? [...toInvalid, ...ccInvalid]
 		: ccInvalid;
 	const years = parseYears(form.anniversaryYearsText);
@@ -475,6 +500,7 @@ export function TemplatesScreen() {
 			bll_monthly: [],
 			location_monthly: [],
 			ceo_anniversary: [],
+			new_hire_weekly: [],
 		};
 		for (const template of templates.data ?? []) {
 			groups[template.kind]?.push(template);
@@ -508,6 +534,12 @@ export function TemplatesScreen() {
 				},
 			}),
 		enabled: form.kind === "location_monthly",
+		retry: false,
+	});
+	const newHireMarks = useQuery({
+		queryKey: ["new-hire-preview"],
+		queryFn: () => getNewHirePreview({ data: {} }),
+		enabled: form.kind === "new_hire_weekly",
 		retry: false,
 	});
 	const managerPreview = useQuery({
@@ -554,7 +586,7 @@ export function TemplatesScreen() {
 			formatDate,
 			form.milestoneTypes,
 		);
-		const values =
+		const base =
 			form.kind === "ceo_anniversary" && ceoMarks.data
 				? { ...sample, ...ceoMarks.data }
 				: form.kind === "location_monthly" && locationMarks.data
@@ -563,7 +595,20 @@ export function TemplatesScreen() {
 						? { ...sample, ...bllPreview.data }
 						: form.kind === "manager_monthly" && managerPreview.data
 							? { ...sample, ...managerPreview.data }
-							: sample;
+							: form.kind === "new_hire_weekly" && newHireMarks.data
+								? { ...sample, ...newHireMarks.data }
+								: sample;
+		const values =
+			form.kind === "employee_day_of"
+				? {
+						...base,
+						weekendNote: weekendNoteValue(
+							form.weekendNote,
+							SAMPLE_EMPLOYEE_DATE,
+							base as Record<string, string | number | null | undefined>,
+						),
+					}
+				: base;
 		const selectedLeader = bllPreview.data?.leaders.find(
 			(leader) => leader.associateOID === (bllPreview.data?.selectedOid ?? ""),
 		);
@@ -573,7 +618,7 @@ export function TemplatesScreen() {
 		);
 		const to = isCeoKind(form.kind)
 			? DEFAULT_CEO_EMAIL
-			: form.kind === "location_monthly"
+			: isAddressListKind(form.kind)
 				? toEmails.join(", ") || "Add recipient emails"
 				: form.kind === "manager_monthly"
 					? selectedManager
@@ -607,12 +652,14 @@ export function TemplatesScreen() {
 		toEmails,
 		form.emailBody,
 		form.emailSubject,
+		form.weekendNote,
 		form.kind,
 		form.milestoneTypes,
 		ceoMarks.data,
 		locationMarks.data,
 		bllPreview.data,
 		managerPreview.data,
+		newHireMarks.data,
 	]);
 
 	const employeeOptions = useQuery({
@@ -709,12 +756,15 @@ export function TemplatesScreen() {
 					name: form.name.trim(),
 					kind: form.kind,
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
+					sendWeekday: DEFAULT_SEND_WEEKDAY,
 					anniversaryYears: form.kind === "ceo_anniversary" ? years : [],
-					toEmails: isLocationKind(form.kind) ? toEmails : [],
+					toEmails: isAddressListKind(form.kind) ? toEmails : [],
 					ccEmails: emails,
 					sendAt: normalizeSendAt(form.sendAt),
 					emailSubject: form.emailSubject.trim(),
 					emailBody: form.emailBody.trim(),
+					weekendNote:
+						form.kind === "employee_day_of" ? form.weekendNote.trim() : "",
 					emailMedia: pruneBodyMedia(form.emailBody, form.emailMedia),
 				},
 			}),
@@ -776,12 +826,14 @@ export function TemplatesScreen() {
 			kind: template.kind,
 			milestoneTypes: template.milestoneTypes,
 			daysBeforeMonthStart: template.daysBeforeMonthStart,
+			sendWeekday: template.sendWeekday,
 			anniversaryYearsText: template.anniversaryYears.join(", "),
 			toText: template.toEmails.join("\n"),
 			recipientText: template.ccEmails.join("\n"),
 			sendAt: normalizeSendAt(template.sendAt),
 			emailSubject: template.emailSubject,
 			emailBody: template.emailBody,
+			weekendNote: template.weekendNote,
 			emailMedia: template.emailMedia,
 		});
 		setImagePanel(false);
@@ -900,7 +952,7 @@ export function TemplatesScreen() {
 	}
 
 	function recipientPills() {
-		if (isFixedRecipientKind(form.kind) || isLocationKind(form.kind)) {
+		if (isFixedRecipientKind(form.kind) || isAddressListKind(form.kind)) {
 			return null;
 		}
 		const selected = new Set(emails);
@@ -929,7 +981,7 @@ export function TemplatesScreen() {
 	return (
 		<AppShell
 			heading="Email templates"
-			title="These notes are fixed: two employee notes, two manager reports, two business line leader reports, two location reports, and CEO milestones. Edit the wording; nothing is mailed yet."
+			title="These notes are fixed: two employee notes, two manager reports, two business line leader reports, two location reports, CEO milestones, and a weekly new-hire digest. Edit the wording; nothing is mailed yet."
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
 				<nav className="shrink-0" aria-label="Template kinds">
@@ -1058,7 +1110,8 @@ export function TemplatesScreen() {
 											required
 										/>
 									</div>
-									{form.kind === "employee_day_of" ? null : (
+									{form.kind === "employee_day_of" ||
+									form.kind === "new_hire_weekly" ? null : (
 										<div className="space-y-1.5">
 											<Label htmlFor="lead-days">Days before month</Label>
 											<Input
@@ -1096,7 +1149,7 @@ export function TemplatesScreen() {
 										</div>
 									) : null}
 								</div>
-								{isLocationKind(form.kind) ? (
+								{isAddressListKind(form.kind) ? (
 									<div className="space-y-1.5">
 										<Label htmlFor="to-recipients">To</Label>
 										<Textarea
@@ -1151,6 +1204,29 @@ export function TemplatesScreen() {
 										className="bg-card"
 									/>
 								</div>
+								{form.kind === "employee_day_of" ? (
+									<div className="space-y-1.5">
+										<Label htmlFor="weekend-note">Weekend wording</Label>
+										<Textarea
+											id="weekend-note"
+											value={form.weekendNote}
+											onChange={(event) =>
+												setForm({
+													...form,
+													weekendNote: event.target.value,
+												})
+											}
+											placeholder="Optional note for a Saturday or Sunday milestone"
+											className="min-h-16 bg-card"
+										/>
+										<p className="text-xs text-muted-foreground">
+											Insert {"{{weekendNote}}"} in the body where this text
+											should appear. It is filled only when the birthday or
+											anniversary falls on Saturday or Sunday. The sample
+											preview uses a weekend date so you can see it.
+										</p>
+									</div>
+								) : null}
 								<div className="space-y-1.5">
 									<Label htmlFor="template-body">Body</Label>
 									{tokenPills(
@@ -1262,7 +1338,9 @@ export function TemplatesScreen() {
 												? "Preview for the selected manager. Nothing is sent."
 												: form.kind === "location_monthly"
 													? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
-													: "Sample wording. Nothing is sent."
+													: form.kind === "new_hire_weekly"
+														? "Everyone hired in the seven days ending on the next send day. Nothing is sent."
+														: "Sample wording. Nothing is sent."
 								}
 							/>
 						</div>
@@ -1311,7 +1389,7 @@ export function TemplatesScreen() {
 							<DialogDescription>
 								This is the message that will be queued. Nothing is queued until
 								you confirm.
-								{isCeoKind(testDraft.kind) || isLocationKind(testDraft.kind)
+								{isCeoKind(testDraft.kind) || isAddressListKind(testDraft.kind)
 									? " CC uses the extra addresses on this template."
 									: " CC uses the same hierarchy as production."}
 							</DialogDescription>

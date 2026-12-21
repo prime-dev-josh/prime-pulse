@@ -14,6 +14,7 @@ import {
 	listEmployees,
 	listLocationPreview,
 	listManagerPreview,
+	listNewHirePreview,
 	listTemplates,
 	listUpcoming,
 	recordSendSkip,
@@ -27,6 +28,7 @@ import {
 	emailAnalyticsSchema,
 	locationPreviewSchema,
 	managerPreviewSchema,
+	newHirePreviewSchema,
 	saveTemplateSchema,
 	sendSkipSchema,
 	sendTestSchema,
@@ -234,6 +236,10 @@ export const getLocationPreview = createServerFn({ method: "POST" })
 	.handler(async ({ data }) =>
 		listLocationPreview(data.milestoneType, data.daysBeforeMonthStart),
 	);
+
+export const getNewHirePreview = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(newHirePreviewSchema, input))
+	.handler(async () => listNewHirePreview());
 
 export const getEmailAnalytics = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(emailAnalyticsSchema, input))

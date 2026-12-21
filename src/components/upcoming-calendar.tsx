@@ -42,6 +42,7 @@ export function UpcomingCalendar({
 	const [shown, setShown] = useState<Record<MilestoneType, boolean>>({
 		birthday: true,
 		anniversary: true,
+		hire: true,
 	});
 
 	useEffect(() => {
@@ -178,9 +179,13 @@ export function UpcomingCalendar({
 										? count === 1
 											? "birthday"
 											: "birthdays"
-										: count === 1
-											? "anniversary"
-											: "anniversaries";
+										: type === "hire"
+											? count === 1
+												? "new hire"
+												: "new hires"
+											: count === 1
+												? "anniversary"
+												: "anniversaries";
 								return `${count} ${word}`;
 							})
 							.join(", ");

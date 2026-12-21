@@ -21,6 +21,12 @@ export const PLACEHOLDERS: Record<
 			meaning: "Years at Prime AE, for anniversaries",
 			when: "anniversary",
 		},
+		{
+			token: "{{weekendNote}}",
+			meaning:
+				"Weekend wording, filled only when the milestone falls on Saturday or Sunday",
+			subject: false,
+		},
 	],
 	manager_monthly: [
 		{ token: "{{managerName}}", meaning: "The manager's name" },
@@ -61,6 +67,28 @@ export const PLACEHOLDERS: Record<
 			token: "{{employeeList}}",
 			meaning:
 				"Every milestone that month: name, years, date, and home address",
+			subject: false,
+		},
+		{ token: "{{count}}", meaning: "How many people are listed" },
+	],
+	new_hire_weekly: [
+		{
+			token: "{{startDate}}",
+			meaning: "First day of the seven-day hire window",
+		},
+		{
+			token: "{{weekOf}}",
+			meaning: "Monday of the hire week",
+		},
+		{
+			token: "{{endDate}}",
+			meaning: "Send day, the last day of the hire window",
+		},
+		{ token: "{{sendDate}}", meaning: "The day this note is sent" },
+		{
+			token: "{{employeeList}}",
+			meaning:
+				"Each new hire's name, job title, hire date, work office, and home address",
 			subject: false,
 		},
 		{ token: "{{count}}", meaning: "How many people are listed" },
@@ -182,6 +210,80 @@ export function nextMonthDay(
 	return null;
 }
 
+export function weekdayIso(iso: string) {
+	const parsed = parseIso(iso);
+	if (!parsed) return 0;
+	return new Date(
+		Date.UTC(parsed.year, parsed.month - 1, parsed.day),
+	).getUTCDay();
+}
+
+export function clampWeekday(value: number) {
+	if (!Number.isInteger(value) || value < 0 || value > 6) return 5;
+	return value;
+}
+
+export function nextWeekday(fromIso: string, weekday: number) {
+	const wanted = clampWeekday(weekday);
+	const delta = (wanted - weekdayIso(fromIso) + 7) % 7;
+	return addDays(fromIso, delta);
+}
+
+export function hireWindow(sendIso: string) {
+	return { start: addDays(sendIso, -6), end: sendIso };
+}
+
+export function hireEventDate(employee: {
+	hireDate?: string | null;
+	anniversaryDate?: string | null;
+}) {
+	return employee.hireDate ?? employee.anniversaryDate ?? null;
+}
+
+export type NewHirePreviewValues = {
+	startDate: string;
+	weekOf: string;
+	endDate: string;
+	sendDate: string;
+	count: number;
+	employeeList: string;
+};
+
+export function newHireMarks(
+	employees: EmployeeRow[],
+	sendIso: string,
+	formatDate: (iso: string) => string,
+): NewHirePreviewValues {
+	const window = hireWindow(sendIso);
+	const people = employees
+		.flatMap((employee) => {
+			const hired = hireEventDate(employee);
+			if (!hired || hired < window.start || hired > window.end) return [];
+			return [
+				{
+					displayName: employee.displayName,
+					date: hired,
+					years: null,
+					officeName: employee.officeName,
+					homeAddress: employee.homeAddress,
+					jobTitle: employee.jobTitle,
+					milestoneType: "hire" as const,
+				},
+			];
+		})
+		.sort(comparePeopleByName);
+	return {
+		startDate: formatDate(window.start),
+		weekOf: formatDate(addDays(window.start, 2)),
+		endDate: formatDate(window.end),
+		sendDate: formatDate(sendIso),
+		count: people.length,
+		employeeList: people.length
+			? employeeListText(people, formatDate)
+			: "(No new hires in this window.)",
+	};
+}
+
 export function addDays(iso: string, days: number) {
 	const parsed = parseIso(iso);
 	if (!parsed) return iso;
@@ -242,23 +344,44 @@ export function nextCeoMonth(leadDays: number, fromIso = todayIso()) {
 	};
 }
 
+export function comparePeopleByName(
+	a: { displayName: string; date: string },
+	b: { displayName: string; date: string },
+) {
+	return (
+		a.displayName.localeCompare(b.displayName) || a.date.localeCompare(b.date)
+	);
+}
+
 export function employeeListText(
 	people: Array<{
 		displayName: string;
 		date: string;
 		years: number | null;
 		officeName?: string | null;
+		homeAddress?: string | null;
+		jobTitle?: string | null;
 		milestoneType?: MilestoneType;
 	}>,
 	formatDate: (iso: string) => string,
 ) {
-	return people
+	return [...people]
+		.sort(comparePeopleByName)
 		.map((person) => {
-			const kind = person.milestoneType ?? "anniversary";
+			const kind =
+				person.milestoneType === "hire"
+					? "hired"
+					: (person.milestoneType ?? "anniversary");
 			const years =
 				kind === "anniversary" && person.years != null
 					? ` (${person.years} year${person.years === 1 ? "" : "s"})`
 					: "";
+			if (kind === "hired") {
+				const title = person.jobTitle?.trim() ?? "";
+				const office = person.officeName?.trim() ?? "";
+				const address = person.homeAddress?.trim() ?? "";
+				return `• ${person.displayName} — hired ${formatDate(person.date)} · ${title} · ${office} · ${address}`;
+			}
 			const office = person.officeName ? ` · ${person.officeName}` : "";
 			return `• ${person.displayName} — ${kind} ${formatDate(person.date)}${years}${office}`;
 		})
@@ -293,11 +416,7 @@ export function ceoYearMarks(
 			homeAddress: employee.homeAddress,
 		});
 	}
-	people.sort(
-		(a, b) =>
-			a.date.localeCompare(b.date) ||
-			a.displayName.localeCompare(b.displayName),
-	);
+	people.sort(comparePeopleByName);
 	const first = people[0];
 	return {
 		month: monthLabel(target.year, target.month),
@@ -379,11 +498,7 @@ function monthMarksForPeople(
 			milestoneType,
 		});
 	}
-	people.sort(
-		(a, b) =>
-			a.date.localeCompare(b.date) ||
-			a.displayName.localeCompare(b.displayName),
-	);
+	people.sort(comparePeopleByName);
 	return {
 		month: monthLabel(target.year, target.month),
 		count: people.length,
@@ -487,11 +602,7 @@ export function locationMonthMarks(
 		const officeLabels = [...offices.keys()].sort(compareLocationGroups);
 		const blocks = officeLabels.map((office) => {
 			const officePeople = offices.get(office) ?? [];
-			officePeople.sort(
-				(a, b) =>
-					a.date.localeCompare(b.date) ||
-					a.displayName.localeCompare(b.displayName),
-			);
+			officePeople.sort(comparePeopleByName);
 			return `${office}\n${employeeListText(
 				officePeople.map((person) => ({ ...person, officeName: null })),
 				formatDate,
@@ -576,14 +687,27 @@ export function fillPlaceholders(
 	return fill(text, values);
 }
 
+export function isWeekendIso(iso: string) {
+	const parsed = parseIso(iso);
+	if (!parsed) return false;
+	const weekday = new Date(
+		Date.UTC(parsed.year, parsed.month - 1, parsed.day),
+	).getUTCDay();
+	return weekday === 0 || weekday === 6;
+}
+
+export function weekendNoteValue(
+	note: string | null | undefined,
+	isoDate: string,
+	values: Record<string, string | number | null | undefined>,
+) {
+	if (!note?.trim() || !isWeekendIso(isoDate)) return "";
+	return fillPlaceholders(note, values);
+}
+
+export const SAMPLE_EMPLOYEE_DATE = "2027-01-16";
+
 const SAMPLE_CEO_MARKS: CeoYearMark[] = [
-	{
-		displayName: "Jordan Lee",
-		date: "2027-01-04",
-		years: 1,
-		officeName: "Florida - Lake Worth",
-		homeAddress: "412 Maple Ave, Lake Worth, FL 33460",
-	},
 	{
 		displayName: "Alex Rivera",
 		date: "2027-01-12",
@@ -592,11 +716,11 @@ const SAMPLE_CEO_MARKS: CeoYearMark[] = [
 		homeAddress: "18 Courtland St Apt 4, Fairfax, VA 22030",
 	},
 	{
-		displayName: "Sam Ortiz",
-		date: "2027-01-20",
-		years: 10,
-		officeName: "Ohio - Columbus",
-		homeAddress: "901 High St, Columbus, OH 43215",
+		displayName: "Jordan Lee",
+		date: "2027-01-04",
+		years: 1,
+		officeName: "Florida - Lake Worth",
+		homeAddress: "412 Maple Ave, Lake Worth, FL 33460",
 	},
 	{
 		displayName: "Riley Chen",
@@ -604,6 +728,13 @@ const SAMPLE_CEO_MARKS: CeoYearMark[] = [
 		years: 15,
 		officeName: "Maryland - Baltimore",
 		homeAddress: "220 Light St, Baltimore, MD 21202",
+	},
+	{
+		displayName: "Sam Ortiz",
+		date: "2027-01-20",
+		years: 10,
+		officeName: "Ohio - Columbus",
+		homeAddress: "901 High St, Columbus, OH 43215",
 	},
 ];
 
@@ -631,6 +762,17 @@ export function previewPlaceholders(
 				"Florida\nFlorida - Lake Worth\n• Alex Rivera — birthday January 12, 2027\n\nOhio\nOhio - Columbus\n• Sam Ortiz — birthday January 20, 2027\n\nRemote\nRemote\n• Riley Chen — birthday January 27, 2027\n\nUnknown\nCT02\n• Jordan Lee — birthday January 30, 2027",
 		};
 	}
+	if (kind === "new_hire_weekly") {
+		return {
+			startDate: formatDate("2027-01-09"),
+			weekOf: formatDate("2027-01-11"),
+			endDate: formatDate("2027-01-15"),
+			sendDate: formatDate("2027-01-15"),
+			count: 2,
+			employeeList:
+				"• Alex Rivera — hired January 12, 2027 · Project Engineer · Virginia - Fairfax · 18 Courtland St Apt 4, Fairfax, VA 22030\n• Sam Ortiz — hired January 15, 2027 · Inspector · Ohio - Columbus · 901 High St, Columbus, OH 43215",
+		};
+	}
 	if (kind === "ceo_anniversary") {
 		const first = SAMPLE_CEO_MARKS[0];
 		return {
@@ -652,7 +794,7 @@ export function previewPlaceholders(
 	}
 	const sample = "Alex Rivera";
 	const office = "Virginia - Fairfax";
-	const date = formatDate("2027-01-12");
+	const date = formatDate(SAMPLE_EMPLOYEE_DATE);
 	return {
 		employeeName: sample,
 		firstName: firstName(sample),
@@ -660,6 +802,7 @@ export function previewPlaceholders(
 		date,
 		years: 5,
 		office,
+		weekendNote: "",
 		employeeList: `• ${sample} — anniversary ${date} (5 years) · ${office}`,
 	};
 }

@@ -1,6 +1,11 @@
-/* Grant the Prime Pulse App Service managed identity access to atg-requirements.
-   Identity name: App Service > Identity > User assigned (id-primereq-prototype-prime-pulse).
-   Run as a database admin (Entra). */
+/* Grant the Prime Pulse App Service managed identity access to atg-requirements
+   and analytics-prod. Identity name: App Service > Identity > User assigned
+   (id-primereq-prototype-prime-pulse). Run as a database admin (Entra) in each database. */
+/* In analytics-prod, grant reader only:
+IF DATABASE_PRINCIPAL_ID(N'id-primereq-prototype-prime-pulse') IS NULL
+	CREATE USER [id-primereq-prototype-prime-pulse] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_datareader ADD MEMBER [id-primereq-prototype-prime-pulse];
+*/
 IF DATABASE_PRINCIPAL_ID(N'id-primereq-prototype-prime-pulse') IS NULL
 	CREATE USER [id-primereq-prototype-prime-pulse] FROM EXTERNAL PROVIDER;
 GO

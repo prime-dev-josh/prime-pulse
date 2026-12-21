@@ -18,7 +18,10 @@ import {
 	type ManagerPreviewValues,
 	managerMonthMarks,
 	monthLabel,
+	type NewHirePreviewValues,
+	newHireMarks,
 	nextCeoMonth,
+	nextWeekday,
 	todayIso,
 } from "#/lib/schedule";
 import type {
@@ -34,66 +37,18 @@ import {
 	DEFAULT_SEND_AT,
 	FIXED_TEMPLATES,
 	milestoneTypeForTemplate,
+	NEW_HIRE_DEFAULT_CC,
+	NEW_HIRE_DEFAULT_TO,
 } from "#/lib/types";
 import {
 	applySendSkips,
 	type SendSkipRef,
 	upcomingSends,
 } from "#/lib/upcoming";
-import { sql, sqlPool } from "#/server/azureSql";
-import { officeByCode } from "#/server/officeMeta";
+import { employeeSqlPool, sql, sqlPool } from "#/server/azureSql";
 import type { SaveTemplateInput } from "#/server/schemas";
 
-const REQUIRED_COLUMNS = [
-	"associateOID",
-	"workAssignments_0_assignmentStatus_statusCode_codeValue",
-	"workerStatus_statusCode_codeValue",
-	"workerDates_originalHireDate",
-	"workerDates_terminationDate",
-	"workAssignments_0_seniorityDate",
-	"workAssignments_0_terminationDate",
-	"person_birthDate",
-];
-const FORMATTED_NAME_COLUMNS = [
-	"person_legalName_formattedName",
-	"person_preferredName_formattedName",
-];
-const GIVEN_NAME_COLUMNS = [
-	"person_legalName_givenName",
-	"person_preferredName_givenName",
-];
-const FAMILY_NAME_COLUMNS = [
-	"person_legalName_familyName1",
-	"person_legalName_familyName",
-];
-const WORK_EMAIL_COLUMNS = ["businessCommunication_emails_0_emailUri"];
-const PERSONAL_EMAIL_COLUMNS = ["person_communication_emails_0_emailUri"];
-const MANAGER_OID_COLUMNS = ["workAssignments_0_reportsTo_0_associateOID"];
-const MANAGER_NAME_COLUMNS = [
-	"workAssignments_0_reportsTo_0_reportsToWorkerName_formattedName",
-];
-const WORK_LOCATION_COLUMNS = [
-	"workAssignments_0_homeWorkLocation_nameCode_codeValue",
-];
-const LEGAL_ADDRESS_LINE_ONE_COLUMNS = ["person_legalAddress_lineOne"];
-const LEGAL_ADDRESS_LINE_TWO_COLUMNS = ["person_legalAddress_lineTwo"];
-const LEGAL_ADDRESS_LINE_THREE_COLUMNS = ["person_legalAddress_lineThree"];
-const LEGAL_ADDRESS_CITY_COLUMNS = ["person_legalAddress_cityName"];
-const LEGAL_ADDRESS_SUBDIVISION_COLUMNS = [
-	"person_legalAddress_countrySubdivisionLevel1_codeValue",
-];
-const LEGAL_ADDRESS_POSTAL_COLUMNS = ["person_legalAddress_postalCode"];
-
-const ACTIVE = [
-	`LTRIM(RTRIM(CONVERT(nvarchar(40), e.[workAssignments_0_assignmentStatus_statusCode_codeValue]))) = N'A'`,
-	`LTRIM(RTRIM(CONVERT(nvarchar(40), e.[workerStatus_statusCode_codeValue]))) = N'Active'`,
-	`NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(40), e.[workerDates_terminationDate]))), N'') IS NULL`,
-	`NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(40), e.[workAssignments_0_terminationDate]))), N'') IS NULL`,
-].join(" AND ");
-const OID = `CONVERT(nvarchar(128), e.[associateOID])`;
-
 let ready: Promise<void> | null = null;
-let columnNames: Map<string, string> | null = null;
 
 export async function ensurePrimepulseSchema() {
 	await ensurePrimepulse(await sqlPool());
@@ -133,7 +88,7 @@ CREATE TABLE [primepulse].[EmailTemplate] (
 	enabled bit NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_on DEFAULT (1),
 	createdAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_created DEFAULT SYSUTCDATETIME(),
 	updatedAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_updated DEFAULT SYSUTCDATETIME(),
-	CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary')),
+	CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary', N'new_hire_weekly')),
 	CONSTRAINT UQ_primepulse_EmailTemplate_name UNIQUE ([name])
 );`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'kind') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD kind nvarchar(32) NULL;`,
@@ -147,6 +102,8 @@ EXEC sp_rename N'primepulse.EmailTemplate.recipientEmails', N'ccEmails', N'COLUM
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'enabled') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD enabled bit NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'sendAt') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD sendAt nvarchar(5) NULL;`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'emailMedia') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD emailMedia nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_media DEFAULT N'[]';`,
+		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'weekendNote') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD weekendNote nvarchar(max) NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_weekend DEFAULT N'';`,
+		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'sendWeekday') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD sendWeekday int NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_weekday DEFAULT (5);`,
 		`UPDATE [primepulse].[EmailTemplate] SET sendAt = N'09:00' WHERE sendAt IS NULL;`,
 		`UPDATE [primepulse].[EmailTemplate]
 SET kind = CASE [type]
@@ -156,6 +113,7 @@ SET kind = CASE [type]
 		WHEN N'bll_monthly' THEN N'bll_monthly'
 		WHEN N'location_monthly' THEN N'location_monthly'
 		WHEN N'ceo_anniversary' THEN N'ceo_anniversary'
+		WHEN N'new_hire_weekly' THEN N'new_hire_weekly'
 		WHEN N'employee_day_of' THEN N'employee_day_of'
 		ELSE N'manager_monthly'
 	END
@@ -217,7 +175,11 @@ WHERE milestoneTypes LIKE N'[%' OR milestoneTypes LIKE N'{%' OR milestoneTypes L
 		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_EmailTemplate_kind')
 ALTER TABLE [primepulse].[EmailTemplate] DROP CONSTRAINT CK_primepulse_EmailTemplate_kind;`,
 		`ALTER TABLE [primepulse].[EmailTemplate] ALTER COLUMN kind nvarchar(32) NOT NULL;`,
-		`ALTER TABLE [primepulse].[EmailTemplate] WITH NOCHECK ADD CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary'));`,
+		`ALTER TABLE [primepulse].[EmailTemplate] WITH NOCHECK ADD CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary', N'new_hire_weekly'));`,
+		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_SendSkip_type')
+ALTER TABLE [primepulse].[SendSkip] DROP CONSTRAINT CK_primepulse_SendSkip_type;`,
+		`IF OBJECT_ID(N'primepulse.SendSkip', N'U') IS NOT NULL
+ALTER TABLE [primepulse].[SendSkip] WITH NOCHECK ADD CONSTRAINT CK_primepulse_SendSkip_type CHECK (milestoneType IN (N'birthday', N'anniversary', N'hire'));`,
 		`IF OBJECT_ID(N'primepulse.SendSkip', N'U') IS NULL
 CREATE TABLE [primepulse].[SendSkip] (
 	templateId int NOT NULL,
@@ -226,7 +188,7 @@ CREATE TABLE [primepulse].[SendSkip] (
 	milestoneDate nvarchar(10) NOT NULL,
 	createdAt datetime2 NOT NULL CONSTRAINT DF_primepulse_SendSkip_created DEFAULT SYSUTCDATETIME(),
 	CONSTRAINT PK_primepulse_SendSkip PRIMARY KEY (templateId, associateOID, milestoneType, milestoneDate),
-	CONSTRAINT CK_primepulse_SendSkip_type CHECK (milestoneType IN (N'birthday', N'anniversary'))
+	CONSTRAINT CK_primepulse_SendSkip_type CHECK (milestoneType IN (N'birthday', N'anniversary', N'hire'))
 );`,
 		`IF OBJECT_ID(N'primepulse.EmailSend', N'U') IS NULL
 CREATE TABLE [primepulse].[EmailSend] (
@@ -271,78 +233,6 @@ CREATE INDEX IX_primepulse_EmailEvent_send
 	}
 }
 
-function quote(name: string) {
-	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-		throw new Error(`Unexpected column ${name}`);
-	}
-	return `[${name}]`;
-}
-
-function column(columns: Map<string, string>, name: string) {
-	const actual = columns.get(name.toLowerCase());
-	if (!actual) throw new Error(`adp.Employee is missing ${name}`);
-	return quote(actual);
-}
-
-function firstPresent(columns: Map<string, string>, names: string[]) {
-	return names.find((name) => columns.has(name.toLowerCase()));
-}
-
-function optionalSql(
-	columns: Map<string, string>,
-	names: string[],
-	asAlias: string,
-) {
-	const found = firstPresent(columns, names);
-	if (!found) return `CAST(NULL AS nvarchar(400)) AS ${asAlias}`;
-	return `MAX(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(400), e.${column(columns, found)}))), N'')) AS ${asAlias}`;
-}
-
-function displayNameSql(columns: Map<string, string>) {
-	const formatted = firstPresent(columns, FORMATTED_NAME_COLUMNS);
-	if (formatted) {
-		return `NULLIF(LTRIM(RTRIM(e.${column(columns, formatted)})), N'')`;
-	}
-	const given = firstPresent(columns, GIVEN_NAME_COLUMNS);
-	const family = firstPresent(columns, FAMILY_NAME_COLUMNS);
-	if (given && family) {
-		return `NULLIF(LTRIM(RTRIM(CONCAT(e.${column(columns, given)}, N' ', e.${column(columns, family)}))), N'')`;
-	}
-	if (given) return `NULLIF(LTRIM(RTRIM(e.${column(columns, given)})), N'')`;
-	return `CAST(NULL AS nvarchar(400))`;
-}
-
-async function employeeColumns(pool: {
-	request: () => {
-		query: (
-			statement: string,
-		) => Promise<{ recordset?: Array<Record<string, unknown>> }>;
-	};
-}) {
-	if (columnNames) return columnNames;
-	const result = await pool.request().query(`
-		SELECT COLUMN_NAME
-		FROM INFORMATION_SCHEMA.COLUMNS
-		WHERE TABLE_SCHEMA = N'adp' AND TABLE_NAME = N'Employee'
-	`);
-	const names = new Map<string, string>();
-	for (const row of result.recordset ?? []) {
-		const name = String(row.COLUMN_NAME ?? "");
-		if (name) names.set(name.toLowerCase(), name);
-	}
-	if (!names.size) {
-		throw new Error("adp.Employee was not found in atg-requirements");
-	}
-	const missing = REQUIRED_COLUMNS.filter(
-		(name) => !names.has(name.toLowerCase()),
-	);
-	if (missing.length) {
-		throw new Error(`adp.Employee is missing ${missing.join(", ")}`);
-	}
-	columnNames = names;
-	return names;
-}
-
 function storedDateSql(columnSql: string) {
 	const text = `LTRIM(RTRIM(CONVERT(nvarchar(40), ${columnSql})))`;
 	return `CASE
@@ -357,114 +247,110 @@ function dateOrNull(value: unknown) {
 	return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
 }
 
-export async function listEmployees(): Promise<EmployeeRow[]> {
+function textOrNull(value: unknown) {
+	const text = String(value ?? "").trim();
+	return text || null;
+}
+
+function displayName(row: Record<string, unknown>, associateOID: string) {
+	const preferred = [
+		textOrNull(row.preferredFirstName),
+		textOrNull(row.preferredLastName),
+	]
+		.filter(Boolean)
+		.join(" ");
+	if (preferred) return preferred;
+	const legal = [textOrNull(row.legalFirstName), textOrNull(row.legalLastName)]
+		.filter(Boolean)
+		.join(" ");
+	return legal || associateOID;
+}
+
+async function birthDatesByWorkerId() {
 	const pool = await sqlPool();
-	await ensurePrimepulse(pool);
-	const columns = await employeeColumns(pool);
-	const nameSql = displayNameSql(columns);
-	const workEmail = optionalSql(columns, WORK_EMAIL_COLUMNS, "workEmail");
-	const personalEmail = optionalSql(
-		columns,
-		PERSONAL_EMAIL_COLUMNS,
-		"personalEmail",
-	);
-	const managerOid = optionalSql(columns, MANAGER_OID_COLUMNS, "managerOID");
-	const managerName = optionalSql(columns, MANAGER_NAME_COLUMNS, "managerName");
-	const workLocation = optionalSql(
-		columns,
-		WORK_LOCATION_COLUMNS,
-		"workLocation",
-	);
-	const legalLineOne = optionalSql(
-		columns,
-		LEGAL_ADDRESS_LINE_ONE_COLUMNS,
-		"legalLineOne",
-	);
-	const legalLineTwo = optionalSql(
-		columns,
-		LEGAL_ADDRESS_LINE_TWO_COLUMNS,
-		"legalLineTwo",
-	);
-	const legalLineThree = optionalSql(
-		columns,
-		LEGAL_ADDRESS_LINE_THREE_COLUMNS,
-		"legalLineThree",
-	);
-	const legalCity = optionalSql(
-		columns,
-		LEGAL_ADDRESS_CITY_COLUMNS,
-		"legalCity",
-	);
-	const legalSubdivision = optionalSql(
-		columns,
-		LEGAL_ADDRESS_SUBDIVISION_COLUMNS,
-		"legalSubdivision",
-	);
-	const legalPostal = optionalSql(
-		columns,
-		LEGAL_ADDRESS_POSTAL_COLUMNS,
-		"legalPostal",
-	);
 	const result = await pool.request().query(`
 		SELECT
-			${OID} AS associateOID,
-			COALESCE(MAX(${nameSql}), MAX(${OID})) AS displayName,
-			${workEmail},
-			${personalEmail},
-			MAX(${storedDateSql("e.[workerDates_originalHireDate]")}) AS originalHireDate,
-			MAX(${storedDateSql("e.[workAssignments_0_seniorityDate]")}) AS seniorityDate,
-			MAX(${storedDateSql("e.[person_birthDate]")}) AS birthDate,
-			${managerOid},
-			${managerName},
-			${workLocation},
-			${legalLineOne},
-			${legalLineTwo},
-			${legalLineThree},
-			${legalCity},
-			${legalSubdivision},
-			${legalPostal}
-		FROM [adp].[Employee] e
-		WHERE ${ACTIVE}
-		GROUP BY ${OID}
-		ORDER BY displayName, associateOID
+			CONVERT(nvarchar(128), workerID_idValue) AS workerId,
+			MAX(${storedDateSql("person_birthDate")}) AS birthDate
+		FROM [adp].[Employee]
+		WHERE NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(128), workerID_idValue))), N'') IS NOT NULL
+		GROUP BY CONVERT(nvarchar(128), workerID_idValue)
 	`);
-	const offices = await officeByCode(pool);
+	const dates = new Map<string, string>();
+	for (const row of result.recordset ?? []) {
+		const workerId = textOrNull(row.workerId);
+		const birthDate = dateOrNull(row.birthDate);
+		if (workerId && birthDate) dates.set(workerId, birthDate);
+	}
+	return dates;
+}
+
+export async function listEmployees(): Promise<EmployeeRow[]> {
+	const pulsePool = await sqlPool();
+	await ensurePrimepulse(pulsePool);
+	const employeePool = await employeeSqlPool();
+	const [result, birthDates] = await Promise.all([
+		employeePool.request().query(`
+			SELECT
+				LTRIM(RTRIM(CONVERT(nvarchar(128), e.[AssociateId]))) AS associateOID,
+				LTRIM(RTRIM(e.[PreferredFirstName])) AS preferredFirstName,
+				LTRIM(RTRIM(e.[PreferredLastName])) AS preferredLastName,
+				LTRIM(RTRIM(e.[LegalFirstName])) AS legalFirstName,
+				LTRIM(RTRIM(e.[LegalLastName])) AS legalLastName,
+				LTRIM(RTRIM(e.[WorkContactWorkEmail])) AS workEmail,
+				LTRIM(RTRIM(e.[EmailAddress])) AS personalEmail,
+				CONVERT(varchar(10), e.[HireDate], 23) AS hireDate,
+				LTRIM(RTRIM(CONVERT(nvarchar(128), mgr.[AssociateId]))) AS managerOID,
+				LTRIM(RTRIM(e.[ReportsToName])) AS managerName,
+				LTRIM(RTRIM(e.[HomeWorkLocationCode])) AS officeCode,
+				LTRIM(RTRIM(e.[LocationDescription])) AS officeName,
+				LTRIM(RTRIM(e.[HomeWorkLocationState])) AS officeState,
+				LTRIM(RTRIM(e.[JobTitleDescription])) AS jobTitle,
+				LTRIM(RTRIM(e.[HomeAddressLineOne])) AS homeLineOne,
+				LTRIM(RTRIM(e.[HomeAddressLineTwo])) AS homeLineTwo,
+				LTRIM(RTRIM(e.[HomeAddressLineThree])) AS homeLineThree,
+				LTRIM(RTRIM(e.[HomeAddressCity])) AS homeCity,
+				LTRIM(RTRIM(e.[HomeAddressState])) AS homeState,
+				LTRIM(RTRIM(e.[HomeAddressPostalCode])) AS homePostal
+			FROM [adp].[Employee] e
+			LEFT JOIN [adp].[Employee] mgr
+				ON mgr.[PositionId] = e.[ReportsToPositionID]
+			WHERE LTRIM(RTRIM(e.[PositionStatus])) = N'Active'
+				AND e.[TerminationDate] IS NULL
+				AND NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(128), e.[AssociateId]))), N'') IS NOT NULL
+			ORDER BY e.[LegalLastName], e.[LegalFirstName], e.[AssociateId]
+		`),
+		birthDatesByWorkerId(),
+	]);
 	const rows = (result.recordset ?? []).map((row: Record<string, unknown>) => {
-		const originalHireDate = dateOrNull(row.originalHireDate);
-		const seniorityDate = dateOrNull(row.seniorityDate);
-		const anniversarySource: AnniversarySource | null = originalHireDate
+		const associateOID = String(row.associateOID ?? "");
+		const hireDate = dateOrNull(row.hireDate);
+		const anniversarySource: AnniversarySource | null = hireDate
 			? "originalHireDate"
-			: seniorityDate
-				? "seniorityDate"
-				: null;
-		const officeCode = String(row.workLocation ?? "").trim() || null;
-		const office = officeCode
-			? offices.get(officeCode.toUpperCase())
-			: undefined;
+			: null;
 		return {
-			associateOID: String(row.associateOID ?? ""),
-			displayName: String(row.displayName ?? row.associateOID ?? ""),
-			email:
-				String(row.workEmail ?? "").trim() ||
-				String(row.personalEmail ?? "").trim() ||
-				null,
-			anniversaryDate: originalHireDate ?? seniorityDate,
+			associateOID,
+			displayName: displayName(row, associateOID),
+			email: textOrNull(row.workEmail) || textOrNull(row.personalEmail),
+			anniversaryDate: hireDate,
 			anniversarySource,
-			seniorityDate,
-			birthDate: dateOrNull(row.birthDate),
-			managerOID: String(row.managerOID ?? "").trim() || null,
-			managerName: String(row.managerName ?? "").trim() || null,
+			hireDate,
+			seniorityDate: hireDate,
+			birthDate: birthDates.get(associateOID) ?? null,
+			managerOID: textOrNull(row.managerOID),
+			managerName: textOrNull(row.managerName),
 			managerEmail: null as string | null,
-			officeCode,
-			officeName: office?.officeName ?? null,
-			officeState: office?.state ?? null,
+			officeCode: textOrNull(row.officeCode),
+			officeName: textOrNull(row.officeName),
+			officeState: textOrNull(row.officeState)?.toUpperCase() ?? null,
+			jobTitle: textOrNull(row.jobTitle),
 			homeAddress: formatHomeAddress({
-				lineOne: String(row.legalLineOne ?? "").trim() || null,
-				lineTwo: String(row.legalLineTwo ?? "").trim() || null,
-				lineThree: String(row.legalLineThree ?? "").trim() || null,
-				cityName: String(row.legalCity ?? "").trim() || null,
-				subdivision: String(row.legalSubdivision ?? "").trim() || null,
-				postalCode: String(row.legalPostal ?? "").trim() || null,
+				lineOne: textOrNull(row.homeLineOne),
+				lineTwo: textOrNull(row.homeLineTwo),
+				lineThree: textOrNull(row.homeLineThree),
+				cityName: textOrNull(row.homeCity),
+				subdivision: textOrNull(row.homeState),
+				postalCode: textOrNull(row.homePostal),
 			}),
 		};
 	});
@@ -493,6 +379,12 @@ export async function listLocationPreview(
 ): Promise<LocationPreviewValues> {
 	const employees = await listEmployees();
 	return locationMonthMarks(employees, milestoneType, formatDate, leadDays);
+}
+
+export async function listNewHirePreview(): Promise<NewHirePreviewValues> {
+	const employees = await listEmployees();
+	const sendIso = nextWeekday(todayIso(), 5);
+	return newHireMarks(employees, sendIso, formatDate);
 }
 
 export async function listBllPreview(
@@ -664,7 +556,12 @@ function asYears(value: unknown) {
 function asMilestoneType(value: unknown): MilestoneType {
 	if (typeof value === "string") {
 		const trimmed = value.trim();
-		if (trimmed === "birthday" || trimmed === "anniversary") return trimmed;
+		if (
+			trimmed === "birthday" ||
+			trimmed === "anniversary" ||
+			trimmed === "hire"
+		)
+			return trimmed;
 		if (trimmed.startsWith("[") || trimmed.startsWith('"')) {
 			try {
 				return asMilestoneType(JSON.parse(trimmed) as unknown);
@@ -684,7 +581,8 @@ function asKind(value: unknown): TemplateKind {
 		kind === "manager_monthly" ||
 		kind === "bll_monthly" ||
 		kind === "location_monthly" ||
-		kind === "ceo_anniversary"
+		kind === "ceo_anniversary" ||
+		kind === "new_hire_weekly"
 	) {
 		return kind;
 	}
@@ -697,6 +595,7 @@ function storedType(kind: TemplateKind, milestoneTypes: MilestoneType) {
 	if (kind === "bll_monthly") return "bll_monthly";
 	if (kind === "location_monthly") return "location_monthly";
 	if (kind === "ceo_anniversary") return "ceo_anniversary";
+	if (kind === "new_hire_weekly") return "new_hire_weekly";
 	return milestoneTypes === "birthday" ? "birthday" : "anniversary";
 }
 
@@ -716,6 +615,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 			milestoneTypes: asMilestoneType(row.milestoneTypes),
 		}),
 		daysBeforeMonthStart: Number(row.daysBeforeMonthStart ?? 14),
+		sendWeekday: 5,
 		anniversaryYears:
 			kind === "ceo_anniversary"
 				? asYears(row.anniversaryYears).length
@@ -729,6 +629,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 		sendAt: normalizeSendAt(String(row.sendAt ?? "")),
 		emailSubject: String(row.emailSubject ?? ""),
 		emailBody: String(row.emailBody ?? ""),
+		weekendNote: String(row.weekendNote ?? ""),
 		emailMedia: asMedia(row.emailMedia),
 		enabled: asEnabled(row.enabled),
 		createdAt: timestamp(row.createdAt),
@@ -738,7 +639,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 
 const TEMPLATE_COLUMNS = `
 	id, [name] AS name, [type] AS type, kind, milestoneTypes, daysBeforeMonthStart,
-	anniversaryYears, toEmails, ccEmails, sendAt, emailSubject, emailBody, emailMedia, enabled,
+	anniversaryYears, toEmails, ccEmails, sendAt, sendWeekday, emailSubject, emailBody, weekendNote, emailMedia, enabled,
 	CONVERT(varchar(33), createdAt, 126) AS createdAt,
 	CONVERT(varchar(33), updatedAt, 126) AS updatedAt
 `;
@@ -755,7 +656,8 @@ function scoreFixedSlot(
 ) {
 	const kind = asKind(row.kind ?? row.type);
 	if (kind !== slot.kind) return 0;
-	if (slot.kind === "ceo_anniversary") return 10;
+	if (slot.kind === "ceo_anniversary" || slot.kind === "new_hire_weekly")
+		return 10;
 	const wanted = slot.milestoneTypes;
 	const type = asMilestoneType(row.milestoneTypes);
 	const name = String(row.name ?? "").toLowerCase();
@@ -939,6 +841,13 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 				AND toEmails IN (N'[]', N'')
 				AND ccEmails LIKE N'%@%'
 				AND ccEmails NOT LIKE N'%{{%';
+			UPDATE [primepulse].[EmailTemplate]
+			SET emailSubject = N'New hires for the week of {{weekOf}}'
+			WHERE kind = N'new_hire_weekly'
+				AND emailSubject IN (
+					N'New hires {{startDate}} – {{endDate}}',
+					N'New hires for the week of {{startDate}}'
+				);
 		`);
 	}
 
@@ -959,6 +868,32 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 		`);
 		row.toEmails = JSON.stringify(to);
 		row.ccEmails = JSON.stringify(cc);
+	}
+
+	for (const row of rows) {
+		if (asKind(row.kind ?? row.type) !== "new_hire_weekly") continue;
+		const to = asEmails(row.toEmails);
+		const cc = asEmails(row.ccEmails);
+		if (to.length || cc.length) continue;
+		const request = pool.request();
+		request.input("id", sql.Int, Number(row.id));
+		request.input(
+			"toEmails",
+			sql.NVarChar(sql.MAX),
+			JSON.stringify(NEW_HIRE_DEFAULT_TO),
+		);
+		request.input(
+			"ccEmails",
+			sql.NVarChar(sql.MAX),
+			JSON.stringify(NEW_HIRE_DEFAULT_CC),
+		);
+		await request.query(`
+			UPDATE [primepulse].[EmailTemplate]
+			SET toEmails = @toEmails, ccEmails = @ccEmails
+			WHERE id = @id
+		`);
+		row.toEmails = JSON.stringify(NEW_HIRE_DEFAULT_TO);
+		row.ccEmails = JSON.stringify(NEW_HIRE_DEFAULT_CC);
 	}
 
 	for (const slot of missing) {
@@ -985,8 +920,16 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 				slot.kind === "ceo_anniversary" ? DEFAULT_ANNIVERSARY_YEARS : [],
 			),
 		);
-		request.input("toEmails", sql.NVarChar(sql.MAX), JSON.stringify([]));
-		request.input("ccEmails", sql.NVarChar(sql.MAX), JSON.stringify([]));
+		request.input(
+			"toEmails",
+			sql.NVarChar(sql.MAX),
+			JSON.stringify(slot.defaultToEmails ?? []),
+		);
+		request.input(
+			"ccEmails",
+			sql.NVarChar(sql.MAX),
+			JSON.stringify(slot.defaultCcEmails ?? []),
+		);
 		request.input("sendAt", sql.NVarChar(5), sendAt);
 		request.input("subject", sql.NVarChar(400), slot.defaultSubject);
 		request.input("body", sql.NVarChar(sql.MAX), slot.defaultBody);
@@ -1012,7 +955,8 @@ function templateSort(a: EmailTemplate, b: EmailTemplate) {
 		if (template.kind === "location_monthly") {
 			return template.milestoneTypes === "birthday" ? 6 : 7;
 		}
-		return 8;
+		if (template.kind === "ceo_anniversary") return 8;
+		return 9;
 	};
 	const bySlot = rank(a) - rank(b);
 	if (bySlot !== 0) return bySlot;
@@ -1072,7 +1016,11 @@ export async function saveTemplate(input: SaveTemplateInput) {
 	request.input(
 		"toEmails",
 		sql.NVarChar(sql.MAX),
-		JSON.stringify(kind === "location_monthly" ? input.toEmails : []),
+		JSON.stringify(
+			kind === "location_monthly" || kind === "new_hire_weekly"
+				? input.toEmails
+				: [],
+		),
 	);
 	request.input(
 		"ccEmails",
@@ -1080,8 +1028,14 @@ export async function saveTemplate(input: SaveTemplateInput) {
 		JSON.stringify(input.ccEmails),
 	);
 	request.input("sendAt", sql.NVarChar(5), normalizeSendAt(input.sendAt));
+	request.input("weekday", sql.Int, 5);
 	request.input("subject", sql.NVarChar(400), input.emailSubject);
 	request.input("body", sql.NVarChar(sql.MAX), input.emailBody);
+	request.input(
+		"weekendNote",
+		sql.NVarChar(sql.MAX),
+		kind === "employee_day_of" ? input.weekendNote : "",
+	);
 	request.input(
 		"media",
 		sql.NVarChar(sql.MAX),
@@ -1101,8 +1055,10 @@ export async function saveTemplate(input: SaveTemplateInput) {
 				toEmails = @toEmails,
 				ccEmails = @ccEmails,
 				sendAt = @sendAt,
+				sendWeekday = @weekday,
 				emailSubject = @subject,
 				emailBody = @body,
+				weekendNote = @weekendNote,
 				emailMedia = @media,
 				enabled = @enabled,
 				updatedAt = SYSUTCDATETIME()
@@ -1167,7 +1123,11 @@ export async function listSkipRefs(): Promise<SendSkipRef[]> {
 	const skips: SendSkipRef[] = [];
 	for (const row of result.recordset ?? []) {
 		const milestoneType =
-			row.milestoneType === "birthday" ? "birthday" : "anniversary";
+			row.milestoneType === "birthday"
+				? "birthday"
+				: row.milestoneType === "hire"
+					? "hire"
+					: "anniversary";
 		skips.push({
 			templateId: Number(row.templateId),
 			associateOID: String(row.associateOID ?? ""),
