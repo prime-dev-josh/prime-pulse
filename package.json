@@ -14,7 +14,10 @@
     "format": "biome format",
     "lint": "biome lint",
     "check": "biome check",
-    "send-due": "tsx src/jobs/send-due.ts"
+    "send-summary": "tsx src/jobs/send-due.ts -- --dry-run",
+    "publish-send-due": "tsx src/jobs/send-due.ts -- --publish",
+    "send-now-summary": "tsx src/jobs/send-now.ts -- --dry-run",
+    "publish-send-now": "tsx src/jobs/send-now.ts -- --publish"
   },
   "dependencies": {
     "@azure/identity": "^4.14.1",

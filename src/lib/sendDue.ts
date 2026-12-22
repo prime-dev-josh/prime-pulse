@@ -98,6 +98,7 @@ export function buildDueMessages({
 	now = new Date(),
 	origin = "",
 	ceoEmail = process.env.PRIME_CEO_EMAIL?.trim() || DEFAULT_CEO_EMAIL,
+	ignoreSchedule = false,
 }: {
 	templates: EmailTemplate[];
 	employees: EmployeeRow[];
@@ -105,6 +106,7 @@ export function buildDueMessages({
 	now?: Date;
 	origin?: string;
 	ceoEmail?: string;
+	ignoreSchedule?: boolean;
 }): DuePlan {
 	const clock = companyClock(now);
 	const ceoEmails = resolveCeoEmails(employees, ceoEmail);
@@ -118,15 +120,26 @@ export function buildDueMessages({
 	};
 	for (const template of templates) {
 		if (!template.enabled) continue;
-		const sendAt = normalizeSendAt(template.sendAt);
-		if (clock.time < sendAt) continue;
-		if (
-			template.kind === "employee_day_of" &&
-			clock.time > normalizeSendUntil(template.sendAt, template.sendUntil)
-		) {
-			continue;
+		if (!ignoreSchedule) {
+			const sendAt = normalizeSendAt(template.sendAt);
+			if (clock.time < sendAt) continue;
+			if (
+				template.kind === "employee_day_of" &&
+				clock.time > normalizeSendUntil(template.sendAt, template.sendUntil)
+			) {
+				continue;
+			}
 		}
-		collectTemplate(template, employees, sent, clock, origin, ceoEmails, plan);
+		collectTemplate(
+			template,
+			employees,
+			sent,
+			clock,
+			origin,
+			ceoEmails,
+			plan,
+			ignoreSchedule,
+		);
 	}
 	return plan;
 }
@@ -139,6 +152,7 @@ function collectTemplate(
 	origin: string,
 	ceoEmails: string[],
 	plan: DuePlan,
+	ignoreSchedule: boolean,
 ) {
 	const today = clock.today;
 	const milestoneType = milestoneTypeForTemplate(template);
@@ -146,12 +160,14 @@ function collectTemplate(
 		for (const employee of employees) {
 			const milestoneDate = milestoneOn(employee, milestoneType, today);
 			if (!milestoneDate) continue;
-			const slot = windowSendAt(
-				`${template.id}|${employee.associateOID}|${milestoneDate}`,
-				template.sendAt,
-				template.sendUntil,
-			);
-			if (clock.time < slot) continue;
+			if (!ignoreSchedule) {
+				const slot = windowSendAt(
+					`${template.id}|${employee.associateOID}|${milestoneDate}`,
+					template.sendAt,
+					template.sendUntil,
+				);
+				if (clock.time < slot) continue;
+			}
 			pushMessage(
 				plan,
 				sent,
@@ -169,7 +185,7 @@ function collectTemplate(
 		return;
 	}
 	if (template.kind === "new_hire_weekly") {
-		if (weekdayIso(today) !== 5) return;
+		if (!ignoreSchedule && weekdayIso(today) !== 5) return;
 		const window = hireWindow(today);
 		const people = employees.flatMap((employee) => {
 			const hired = hireEventDate(employee);
@@ -203,8 +219,13 @@ function collectTemplate(
 		);
 		return;
 	}
-	const monthly = monthlyWindow(template.daysBeforeMonthStart, today);
+	const monthly = monthlyWindow(
+		template.daysBeforeMonthStart,
+		today,
+		ignoreSchedule,
+	);
 	if (!monthly.due) return;
+	const marksFrom = ignoreSchedule ? monthly.monthStart : today;
 	if (template.kind === "manager_monthly") {
 		for (const option of listManagers(employees)) {
 			const manager = employees.find(
@@ -217,7 +238,7 @@ function collectTemplate(
 				milestoneType,
 				formatDate,
 				monthly.lead,
-				today,
+				marksFrom,
 			);
 			pushMessage(
 				plan,
@@ -249,7 +270,7 @@ function collectTemplate(
 				milestoneType,
 				formatDate,
 				monthly.lead,
-				today,
+				marksFrom,
 			);
 			pushMessage(
 				plan,
@@ -275,7 +296,7 @@ function collectTemplate(
 			milestoneType,
 			formatDate,
 			monthly.lead,
-			today,
+			marksFrom,
 		);
 		const recipients = template.toEmails.filter(isEmailAddress);
 		pushMessage(
@@ -301,7 +322,13 @@ function collectTemplate(
 		plan.skippedEmpty += 1;
 		return;
 	}
-	const marks = ceoYearMarks(employees, years, formatDate, monthly.lead, today);
+	const marks = ceoYearMarks(
+		employees,
+		years,
+		formatDate,
+		monthly.lead,
+		marksFrom,
+	);
 	const ceo = findCeo(employees, ceoEmails[0] ?? DEFAULT_CEO_EMAIL);
 	pushMessage(
 		plan,
@@ -485,7 +512,33 @@ function pushMessage(
 	plan.messages.push(result);
 }
 
-function monthlyWindow(leadDays: number, today: string) {
+function monthlyWindow(
+	leadDays: number,
+	today: string,
+	ignoreSchedule = false,
+) {
+	if (ignoreSchedule) {
+		const parsed = parseIso(today);
+		if (!parsed) {
+			return {
+				year: 2027,
+				month: 1,
+				monthStart: "2027-01-01",
+				lead: 0,
+				sendDate: today,
+				due: true,
+			};
+		}
+		const monthStart = toIso(parsed.year, parsed.month, 1);
+		return {
+			year: parsed.year,
+			month: parsed.month,
+			monthStart,
+			lead: 0,
+			sendDate: monthStart,
+			due: true,
+		};
+	}
 	const lead = Math.min(28, Math.max(0, Math.trunc(leadDays)));
 	const target = nextCeoMonth(lead, today);
 	const sendDate = addDays(target.monthStart, -lead);
