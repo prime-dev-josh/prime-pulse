@@ -6,13 +6,13 @@ Mail is published to Azure Service Bus. `email-worker-fa` reads the queue and se
 
 ## Screens
 
-**Templates.** Fixed notes: employee birthday, employee anniversary, manager birthday, manager anniversary, business line leader birthday, business line leader anniversary, location birthday, location anniversary, CEO milestones, and a weekly new-hire digest. The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
+**Templates.** Fixed notes: employee birthday, employee anniversary, manager birthday, manager anniversary, business line leader birthday, business line leader anniversary, location birthday, CEO milestones, CEO business line leader birthdays, and a weekly new-hire digest. The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
 
 Employee birthday and anniversary notes use a From/Until send window in `America/New_York`. Until must be at least one minute after From. Each note sends at a stable random time in that window. Weekend wording is its own field. Insert `{{weekendNote}}` in the body; Pulse fills it only when the milestone falls on Saturday or Sunday.
 
-The weekly new-hire digest sends every Friday. It lists everyone hired from Saturday through Friday, including the send day. To and CC are editable. Defaults are `kbergman@primeeng.com` and `jcopp@primeeng.com` on To, and `mqualls@primeeng.com` and `saul.bilancieri@primeeng.com` on CC. The list includes job title, office, and home address. `{{weekOf}}` is the Monday of that hire week. The default subject is `New hires for the week of {{weekOf}}`.
+The weekly new-hire digest sends every Friday. It lists everyone whose `HireDate` falls from Saturday through Friday, including the send day. To and CC are editable. Defaults are `kbergman@primeeng.com` and `jcopp@primeeng.com` on To, and `mqualls@primeeng.com` and `saul.bilancieri@primeeng.com` on CC. The list includes job title, office, and home address. `{{weekOf}}` is the Monday of that hire week. The default subject is `New hires for the week of {{weekOf}}`.
 
-**Calendar.** Month view of who would receive a note, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
+**Calendar.** Month view of who would receive a note, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Day badges count the notes going out that day, split by birthday, anniversary, and new hire. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
 
 **Engagement.** Opens are image loads for messages queued in the selected range, America/New_York. Two tabs: Overview (recipients, open rate, total opens, and the daily chart) and Recipients. Recipients includes a By template row of cards that lists every template, including ones with no sends. Selecting a card scopes Overview, the recipient list, and the PDF and CSV exports. Show all clears that scope.
 
@@ -62,7 +62,7 @@ PUBLIC_APP_ORIGIN=http://localhost:3000
 # AZURE_CLIENT_ID=
 ```
 
-SQL still uses `az login` locally and the managed identity on App Service. `scripts/grant-app-identity.sql` is the SQL grant for the current Pulse identity. The identity needs reader access on `analytics-prod` and the existing Pulse roles on `atg-requirements`. `analytics-prod.adp.Employee` has no birth date, so birthday notes still read `person_birthDate` from `atg-requirements.adp.Employee`, matched on `workerID_idValue` = `AssociateId`.
+SQL still uses `az login` locally and the managed identity on App Service. `scripts/grant-app-identity.sql` is the SQL grant for the current Pulse identity. The identity needs reader access on `analytics-prod` and the existing Pulse roles on `atg-requirements`. Employee roster fields, including `BirthMonth`, `BirthDay`, and `SeniorityDate`, come only from `analytics-prod.adp.Employee`.
 
 Send Test and `--publish` put `{ Subject, Body, Recipients, CcRecipients }` on the queue as one JSON object. `email-worker-fa` binds that to `EmailMessage` and sends it. Pulse does not call Microsoft Graph.
 
@@ -81,7 +81,7 @@ npm run publish-send-due
 
 ## Send now
 
-`src/jobs/send-now.ts` queues Manager, BL Leader, Location, and CEO digests immediately. It ignores `sendAt` and `daysBeforeMonthStart`. Employee day-of notes and the weekly new-hire digest are skipped. Paused templates stay off. `SendSkip` still blocks a recipient/day that was already queued. Digests use the current month. Empty lists are not queued.
+`src/jobs/send-now.ts` queues Manager, BL Leader, Location, CEO milestone, and CEO BL Leader birthday digests immediately. It ignores `sendAt` and `daysBeforeMonthStart`. Employee day-of notes and the weekly new-hire digest are skipped. Paused templates stay off. `SendSkip` still blocks a recipient/day that was already queued. Digests use the current month. Empty lists are not queued.
 
 ```bash
 npm run send-now-summary

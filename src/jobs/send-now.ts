@@ -29,6 +29,7 @@ const DIGEST_KINDS = new Set<TemplateKind>([
 	"bll_monthly",
 	"location_monthly",
 	"ceo_anniversary",
+	"ceo_bll_birthday",
 ]);
 
 loadEnvFile();

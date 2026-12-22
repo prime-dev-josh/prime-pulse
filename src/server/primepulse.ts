@@ -11,6 +11,7 @@ import {
 	type BllPreviewValues,
 	bllMonthMarks,
 	type CeoYearMarkValues,
+	ceoBlLeaderBirthdayMarks,
 	ceoYearMarks,
 	formatHomeAddress,
 	type LocationPreviewValues,
@@ -88,7 +89,7 @@ CREATE TABLE [primepulse].[EmailTemplate] (
 	enabled bit NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_on DEFAULT (1),
 	createdAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_created DEFAULT SYSUTCDATETIME(),
 	updatedAt datetime2 NOT NULL CONSTRAINT DF_primepulse_EmailTemplate_updated DEFAULT SYSUTCDATETIME(),
-	CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary', N'new_hire_weekly')),
+	CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary', N'ceo_bll_birthday', N'new_hire_weekly')),
 	CONSTRAINT UQ_primepulse_EmailTemplate_name UNIQUE ([name])
 );`,
 		`IF COL_LENGTH(N'primepulse.EmailTemplate', N'kind') IS NULL ALTER TABLE [primepulse].[EmailTemplate] ADD kind nvarchar(32) NULL;`,
@@ -124,6 +125,7 @@ SET kind = CASE [type]
 		WHEN N'bll_monthly' THEN N'bll_monthly'
 		WHEN N'location_monthly' THEN N'location_monthly'
 		WHEN N'ceo_anniversary' THEN N'ceo_anniversary'
+		WHEN N'ceo_bll_birthday' THEN N'ceo_bll_birthday'
 		WHEN N'new_hire_weekly' THEN N'new_hire_weekly'
 		WHEN N'employee_day_of' THEN N'employee_day_of'
 		ELSE N'manager_monthly'
@@ -186,7 +188,7 @@ WHERE milestoneTypes LIKE N'[%' OR milestoneTypes LIKE N'{%' OR milestoneTypes L
 		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_EmailTemplate_kind')
 ALTER TABLE [primepulse].[EmailTemplate] DROP CONSTRAINT CK_primepulse_EmailTemplate_kind;`,
 		`ALTER TABLE [primepulse].[EmailTemplate] ALTER COLUMN kind nvarchar(32) NOT NULL;`,
-		`ALTER TABLE [primepulse].[EmailTemplate] WITH NOCHECK ADD CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary', N'new_hire_weekly'));`,
+		`ALTER TABLE [primepulse].[EmailTemplate] WITH NOCHECK ADD CONSTRAINT CK_primepulse_EmailTemplate_kind CHECK (kind IN (N'employee_day_of', N'manager_monthly', N'bll_monthly', N'location_monthly', N'ceo_anniversary', N'ceo_bll_birthday', N'new_hire_weekly'));`,
 		`IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_primepulse_SendSkip_type')
 ALTER TABLE [primepulse].[SendSkip] DROP CONSTRAINT CK_primepulse_SendSkip_type;`,
 		`IF OBJECT_ID(N'primepulse.SendSkip', N'U') IS NOT NULL
@@ -244,14 +246,6 @@ CREATE INDEX IX_primepulse_EmailEvent_send
 	}
 }
 
-function storedDateSql(columnSql: string) {
-	const text = `LTRIM(RTRIM(CONVERT(nvarchar(40), ${columnSql})))`;
-	return `CASE
-		WHEN NULLIF(${text}, N'') LIKE N'0000-%' THEN LEFT(${text}, 10)
-		ELSE CONVERT(varchar(10), TRY_CONVERT(date, ${columnSql}), 23)
-	END`;
-}
-
 function dateOrNull(value: unknown) {
 	if (value == null) return null;
 	const text = String(value).trim();
@@ -277,31 +271,27 @@ function displayName(row: Record<string, unknown>, associateOID: string) {
 	return legal || associateOID;
 }
 
-async function birthDatesByWorkerId() {
-	const pool = await sqlPool();
-	const result = await pool.request().query(`
-		SELECT
-			CONVERT(nvarchar(128), workerID_idValue) AS workerId,
-			MAX(${storedDateSql("person_birthDate")}) AS birthDate
-		FROM [adp].[Employee]
-		WHERE NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(128), workerID_idValue))), N'') IS NOT NULL
-		GROUP BY CONVERT(nvarchar(128), workerID_idValue)
-	`);
-	const dates = new Map<string, string>();
-	for (const row of result.recordset ?? []) {
-		const workerId = textOrNull(row.workerId);
-		const birthDate = dateOrNull(row.birthDate);
-		if (workerId && birthDate) dates.set(workerId, birthDate);
+function birthDateFromParts(monthValue: unknown, dayValue: unknown) {
+	const month = Number(monthValue);
+	const day = Number(dayValue);
+	if (
+		!Number.isInteger(month) ||
+		!Number.isInteger(day) ||
+		month < 1 ||
+		month > 12 ||
+		day < 1 ||
+		day > 31
+	) {
+		return null;
 	}
-	return dates;
+	return `0000-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 export async function listEmployees(): Promise<EmployeeRow[]> {
 	const pulsePool = await sqlPool();
 	await ensurePrimepulse(pulsePool);
 	const employeePool = await employeeSqlPool();
-	const [result, birthDates] = await Promise.all([
-		employeePool.request().query(`
+	const result = await employeePool.request().query(`
 			SELECT
 				LTRIM(RTRIM(CONVERT(nvarchar(128), e.[AssociateId]))) AS associateOID,
 				LTRIM(RTRIM(e.[PreferredFirstName])) AS preferredFirstName,
@@ -311,6 +301,9 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 				LTRIM(RTRIM(e.[WorkContactWorkEmail])) AS workEmail,
 				LTRIM(RTRIM(e.[EmailAddress])) AS personalEmail,
 				CONVERT(varchar(10), e.[HireDate], 23) AS hireDate,
+				CONVERT(varchar(10), e.[SeniorityDate], 23) AS seniorityDate,
+				e.[BirthMonth] AS birthMonth,
+				e.[BirthDay] AS birthDay,
 				LTRIM(RTRIM(CONVERT(nvarchar(128), mgr.[AssociateId]))) AS managerOID,
 				LTRIM(RTRIM(e.[ReportsToName])) AS managerName,
 				LTRIM(RTRIM(e.[HomeWorkLocationCode])) AS officeCode,
@@ -330,24 +323,27 @@ export async function listEmployees(): Promise<EmployeeRow[]> {
 				AND e.[TerminationDate] IS NULL
 				AND NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(128), e.[AssociateId]))), N'') IS NOT NULL
 			ORDER BY e.[LegalLastName], e.[LegalFirstName], e.[AssociateId]
-		`),
-		birthDatesByWorkerId(),
-	]);
+		`);
 	const rows = (result.recordset ?? []).map((row: Record<string, unknown>) => {
 		const associateOID = String(row.associateOID ?? "");
 		const hireDate = dateOrNull(row.hireDate);
-		const anniversarySource: AnniversarySource | null = hireDate
-			? "originalHireDate"
-			: null;
+		const seniorityDate = dateOrNull(row.seniorityDate) ?? hireDate;
+		const anniversarySource: AnniversarySource | null = dateOrNull(
+			row.seniorityDate,
+		)
+			? "seniorityDate"
+			: hireDate
+				? "originalHireDate"
+				: null;
 		return {
 			associateOID,
 			displayName: displayName(row, associateOID),
 			email: textOrNull(row.workEmail) || textOrNull(row.personalEmail),
-			anniversaryDate: hireDate,
+			anniversaryDate: seniorityDate,
 			anniversarySource,
 			hireDate,
-			seniorityDate: hireDate,
-			birthDate: birthDates.get(associateOID) ?? null,
+			seniorityDate,
+			birthDate: birthDateFromParts(row.birthMonth, row.birthDay),
 			managerOID: textOrNull(row.managerOID),
 			managerName: textOrNull(row.managerName),
 			managerEmail: null as string | null,
@@ -382,6 +378,18 @@ export async function listCeoYearMarks(
 ): Promise<CeoYearMarkValues> {
 	const employees = await listEmployees();
 	return ceoYearMarks(employees, years, formatDate, leadDays);
+}
+
+export async function listCeoBlLeaderBirthdays(leadDays = 14) {
+	const employees = await listEmployees();
+	const leaders = listBlLeaders(employees)
+		.map((option) =>
+			employees.find(
+				(employee) => employee.associateOID === option.associateOID,
+			),
+		)
+		.filter((employee): employee is EmployeeRow => employee != null);
+	return ceoBlLeaderBirthdayMarks(leaders, formatDate, leadDays);
 }
 
 export async function listLocationPreview(
@@ -593,6 +601,7 @@ function asKind(value: unknown): TemplateKind {
 		kind === "bll_monthly" ||
 		kind === "location_monthly" ||
 		kind === "ceo_anniversary" ||
+		kind === "ceo_bll_birthday" ||
 		kind === "new_hire_weekly"
 	) {
 		return kind;
@@ -606,6 +615,7 @@ function storedType(kind: TemplateKind, milestoneTypes: MilestoneType) {
 	if (kind === "bll_monthly") return "bll_monthly";
 	if (kind === "location_monthly") return "location_monthly";
 	if (kind === "ceo_anniversary") return "ceo_anniversary";
+	if (kind === "ceo_bll_birthday") return "ceo_bll_birthday";
 	if (kind === "new_hire_weekly") return "new_hire_weekly";
 	return milestoneTypes === "birthday" ? "birthday" : "anniversary";
 }
@@ -671,7 +681,11 @@ function scoreFixedSlot(
 ) {
 	const kind = asKind(row.kind ?? row.type);
 	if (kind !== slot.kind) return 0;
-	if (slot.kind === "ceo_anniversary" || slot.kind === "new_hire_weekly")
+	if (
+		slot.kind === "ceo_anniversary" ||
+		slot.kind === "ceo_bll_birthday" ||
+		slot.kind === "new_hire_weekly"
+	)
 		return 10;
 	const wanted = slot.milestoneTypes;
 	const type = asMilestoneType(row.milestoneTypes);
@@ -971,7 +985,8 @@ function templateSort(a: EmailTemplate, b: EmailTemplate) {
 			return template.milestoneTypes === "birthday" ? 6 : 7;
 		}
 		if (template.kind === "ceo_anniversary") return 8;
-		return 9;
+		if (template.kind === "ceo_bll_birthday") return 9;
+		return 10;
 	};
 	const bySlot = rank(a) - rank(b);
 	if (bySlot !== 0) return bySlot;

@@ -81,6 +81,7 @@ import {
 import { cn } from "#/lib/utils";
 import {
 	getBllPreview,
+	getCeoBlLeaderBirthdays,
 	getCeoYearMarks,
 	getCurrentUser,
 	getEmployeeOptions,
@@ -205,6 +206,9 @@ function defaultBody(kind: TemplateKind) {
 	if (kind === "location_monthly") {
 		return "Hi,\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
+	if (kind === "ceo_bll_birthday") {
+		return "Hi,\n\nThese business line leaders have birthdays in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
+	}
 	if (kind === "new_hire_weekly") {
 		return "Hi,\n\nThese teammates joined Prime AE from {{startDate}} through {{endDate}}:\n\n{{employeeList}}";
 	}
@@ -282,6 +286,9 @@ function templateBlurb(kind: TemplateKind, type: MilestoneType) {
 	if (kind === "new_hire_weekly") {
 		return "Sent every Friday to the addresses you add, listing everyone hired from Saturday through Friday.";
 	}
+	if (kind === "ceo_bll_birthday") {
+		return "Sent to the CEO ahead of the month, listing business line leader birthdays.";
+	}
 	return TEMPLATE_KIND_COPY[kind].blurb;
 }
 
@@ -299,6 +306,9 @@ function ruleSummary(template: EmailTemplate) {
 		const addresses = template.toEmails.filter(isEmailAddress);
 		const to = addresses.length ? addresses.join(", ") : "addresses you add";
 		return `To ${to}, every Friday, ${at}, listing everyone hired from Saturday through Friday.`;
+	}
+	if (template.kind === "ceo_bll_birthday") {
+		return `To the CEO, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, listing business line leader birthdays in the coming month.`;
 	}
 	if (isMonthlyKind(template.kind)) {
 		const focus =
@@ -509,14 +519,17 @@ export function TemplatesScreen() {
 			bll_monthly: [],
 			location_monthly: [],
 			ceo_anniversary: [],
+			ceo_bll_birthday: [],
 			new_hire_weekly: [],
 		};
 		for (const template of templates.data ?? []) {
-			groups[template.kind]?.push(template);
+			const tab = isCeoKind(template.kind) ? "ceo_anniversary" : template.kind;
+			groups[tab]?.push(template);
 		}
 		return groups;
 	}, [templates.data]);
-	const visibleTemplates = grouped[form.kind] ?? [];
+	const visibleTemplates =
+		grouped[isCeoKind(form.kind) ? "ceo_anniversary" : form.kind] ?? [];
 	const ceoMarks = useQuery({
 		queryKey: ["ceo-year-marks", years, form.daysBeforeMonthStart],
 		queryFn: () =>
@@ -527,6 +540,15 @@ export function TemplatesScreen() {
 				},
 			}),
 		enabled: form.kind === "ceo_anniversary" && years.length > 0,
+		retry: false,
+	});
+	const ceoBlLeaderMarks = useQuery({
+		queryKey: ["ceo-bll-birthdays", form.daysBeforeMonthStart],
+		queryFn: () =>
+			getCeoBlLeaderBirthdays({
+				data: { daysBeforeMonthStart: form.daysBeforeMonthStart },
+			}),
+		enabled: form.kind === "ceo_bll_birthday",
 		retry: false,
 	});
 	const locationMarks = useQuery({
@@ -598,15 +620,17 @@ export function TemplatesScreen() {
 		const base =
 			form.kind === "ceo_anniversary" && ceoMarks.data
 				? { ...sample, ...ceoMarks.data }
-				: form.kind === "location_monthly" && locationMarks.data
-					? { ...sample, ...locationMarks.data }
-					: form.kind === "bll_monthly" && bllPreview.data
-						? { ...sample, ...bllPreview.data }
-						: form.kind === "manager_monthly" && managerPreview.data
-							? { ...sample, ...managerPreview.data }
-							: form.kind === "new_hire_weekly" && newHireMarks.data
-								? { ...sample, ...newHireMarks.data }
-								: sample;
+				: form.kind === "ceo_bll_birthday" && ceoBlLeaderMarks.data
+					? { ...sample, ...ceoBlLeaderMarks.data }
+					: form.kind === "location_monthly" && locationMarks.data
+						? { ...sample, ...locationMarks.data }
+						: form.kind === "bll_monthly" && bllPreview.data
+							? { ...sample, ...bllPreview.data }
+							: form.kind === "manager_monthly" && managerPreview.data
+								? { ...sample, ...managerPreview.data }
+								: form.kind === "new_hire_weekly" && newHireMarks.data
+									? { ...sample, ...newHireMarks.data }
+									: sample;
 		const values =
 			form.kind === "employee_day_of"
 				? {
@@ -665,6 +689,7 @@ export function TemplatesScreen() {
 		form.kind,
 		form.milestoneTypes,
 		ceoMarks.data,
+		ceoBlLeaderMarks.data,
 		locationMarks.data,
 		bllPreview.data,
 		managerPreview.data,
@@ -995,7 +1020,7 @@ export function TemplatesScreen() {
 	return (
 		<AppShell
 			heading="Email templates"
-			title="These notes are fixed: two employee notes, two manager reports, two business line leader reports, two location reports, CEO milestones, and a weekly new-hire digest. Edit the wording; nothing is mailed yet."
+			title="These notes are fixed: two employee notes, two manager reports, two business line leader reports, one location report, two CEO notes, and a weekly new-hire digest. Edit the wording; nothing is mailed yet."
 		>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
 				<nav className="shrink-0" aria-label="Template kinds">
@@ -1005,7 +1030,9 @@ export function TemplatesScreen() {
 					>
 						{KINDS.map((kind) => {
 							const copy = TEMPLATE_KIND_COPY[kind];
-							const selected = form.kind === kind;
+							const selected = isCeoKind(form.kind)
+								? kind === "ceo_anniversary"
+								: form.kind === kind;
 							return (
 								<Button
 									key={kind}
@@ -1029,10 +1056,18 @@ export function TemplatesScreen() {
 						<div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-4">
 							<div>
 								<h2 className="text-lg font-semibold text-card-foreground">
-									{TEMPLATE_KIND_COPY[form.kind].label}
+									{
+										TEMPLATE_KIND_COPY[
+											isCeoKind(form.kind) ? "ceo_anniversary" : form.kind
+										].label
+									}
 								</h2>
 								<p className="mt-0.5 text-sm text-muted-foreground">
-									{TEMPLATE_KIND_COPY[form.kind].blurb}
+									{
+										TEMPLATE_KIND_COPY[
+											isCeoKind(form.kind) ? "ceo_anniversary" : form.kind
+										].blurb
+									}
 								</p>
 							</div>
 						</div>
@@ -1397,15 +1432,17 @@ export function TemplatesScreen() {
 								hint={
 									form.kind === "ceo_anniversary"
 										? "Everyone marking a chosen milestone in the coming month. Nothing is sent."
-										: form.kind === "bll_monthly"
-											? "Preview for the selected BL Leader. Nothing is sent."
-											: form.kind === "manager_monthly"
-												? "Preview for the selected manager. Nothing is sent."
-												: form.kind === "location_monthly"
-													? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
-													: form.kind === "new_hire_weekly"
-														? "Everyone hired in the seven days ending on the next send day. Nothing is sent."
-														: "Sample wording. Nothing is sent."
+										: form.kind === "ceo_bll_birthday"
+											? "Business line leaders with a birthday in the coming month. Nothing is sent."
+											: form.kind === "bll_monthly"
+												? "Preview for the selected BL Leader. Nothing is sent."
+												: form.kind === "manager_monthly"
+													? "Preview for the selected manager. Nothing is sent."
+													: form.kind === "location_monthly"
+														? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
+														: form.kind === "new_hire_weekly"
+															? "Everyone hired in the seven days ending on the next send day. Nothing is sent."
+															: "Sample wording. Nothing is sent."
 								}
 							/>
 						</div>

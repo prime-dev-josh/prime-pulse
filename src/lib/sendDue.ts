@@ -21,6 +21,7 @@ import {
 import {
 	addDays,
 	bllMonthMarks,
+	ceoBlLeaderBirthdayMarks,
 	ceoYearMarks,
 	fillPlaceholders,
 	firstName,
@@ -290,6 +291,39 @@ function collectTemplate(
 		}
 		return;
 	}
+	if (template.kind === "ceo_bll_birthday") {
+		const leaders = listBlLeaders(employees)
+			.map((option) =>
+				employees.find(
+					(employee) => employee.associateOID === option.associateOID,
+				),
+			)
+			.filter((employee): employee is EmployeeRow => employee != null);
+		const marks = ceoBlLeaderBirthdayMarks(
+			leaders,
+			formatDate,
+			monthly.lead,
+			marksFrom,
+		);
+		const ceo = findCeo(employees, ceoEmails[0] ?? DEFAULT_CEO_EMAIL);
+		pushMessage(
+			plan,
+			sent,
+			messageForCohort(
+				template,
+				ceo,
+				employees,
+				marks,
+				"birthday",
+				monthly.monthStart,
+				origin,
+				ceoEmails,
+				ceoEmails,
+				"ceo-bll",
+			),
+		);
+		return;
+	}
 	if (template.kind === "location_monthly") {
 		const marks = locationMonthMarks(
 			employees,
@@ -445,6 +479,7 @@ function compose(
 			media: template.emailMedia,
 			origin,
 			disclaimer: false,
+			kind: template.kind,
 			listPlaceLabel:
 				template.kind === "ceo_anniversary" ? "Address" : "Office",
 		}),

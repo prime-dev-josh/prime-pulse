@@ -37,6 +37,7 @@ export function EmailPreviewFrame({
 				body,
 				media,
 				origin,
+				kind,
 				listPlaceLabel: kind === "ceo_anniversary" ? "Address" : "Office",
 			}),
 		[subject, body, media, origin, kind],

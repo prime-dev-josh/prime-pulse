@@ -176,17 +176,11 @@ export function UpcomingCalendar({
 								const count = counts[type] ?? 0;
 								const word =
 									type === "birthday"
-										? count === 1
-											? "birthday"
-											: "birthdays"
+										? "birthday"
 										: type === "hire"
-											? count === 1
-												? "new hire"
-												: "new hires"
-											: count === 1
-												? "anniversary"
-												: "anniversaries";
-								return `${count} ${word}`;
+											? "new hire"
+											: "anniversary";
+								return `${count} ${word} note${count === 1 ? "" : "s"}`;
 							})
 							.join(", ");
 						const label = `${formatDate(cell.iso)}${mix ? `, ${mix}` : ""}`;
@@ -222,7 +216,7 @@ export function UpcomingCalendar({
 										{types.map((type) => (
 											<span
 												key={type}
-												title={`${counts[type]} ${MILESTONE_BADGE[type].label}`}
+												title={`${counts[type]} ${MILESTONE_BADGE[type].label} note${counts[type] === 1 ? "" : "s"}`}
 												className={cn(
 													"inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums leading-4",
 													MILESTONE_BADGE[type].className,
@@ -253,7 +247,7 @@ export function UpcomingCalendar({
 							: `${selectedSends.length} note${selectedSends.length === 1 ? "" : "s"}`}
 					</p>
 				</div>
-				<div className="min-h-0 flex-1 overflow-auto">
+				<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 					{children(selectedSends, selectedIso)}
 				</div>
 			</div>

@@ -13,6 +13,7 @@ import {
 } from "#/lib/notify";
 import {
 	addDays,
+	ceoBlLeaderBirthdayMarks,
 	clampDay,
 	compareIso,
 	comparePeopleByName,
@@ -376,6 +377,50 @@ function newHireWeekSends(
 	return sends;
 }
 
+function ceoBlLeaderBirthdaySends(
+	template: EmailTemplate,
+	employees: EmployeeRow[],
+	fromIso: string,
+	ceoEmails: string[],
+) {
+	const window = monthlyWindow(template.daysBeforeMonthStart, fromIso);
+	const leaders = listBlLeaders(employees)
+		.map((option) =>
+			employees.find(
+				(employee) => employee.associateOID === option.associateOID,
+			),
+		)
+		.filter((employee): employee is EmployeeRow => employee != null);
+	const people = peopleInMonth(
+		leaders,
+		"birthday",
+		window.year,
+		window.month,
+		(employee) => employee.birthDate,
+	);
+	const marks = ceoBlLeaderBirthdayMarks(
+		leaders,
+		formatDate,
+		window.lead,
+		fromIso,
+	);
+	const ceo = findCeo(employees, ceoEmails[0] ?? DEFAULT_CEO_EMAIL);
+	const send = monthlySend(
+		template,
+		ceo?.displayName ?? "CEO",
+		uniqueEmails(ceoEmails),
+		people,
+		window,
+		{
+			month: window.monthName,
+			count: people.length,
+			employeeList: marks.employeeList,
+		},
+		`${template.id}:ceo-bll:${window.sendDate}`,
+	);
+	return send ? [send] : [];
+}
+
 function ceoMonthSends(
 	template: EmailTemplate,
 	employees: EmployeeRow[],
@@ -450,6 +495,10 @@ export function upcomingSends(
 			sends.push(...locationMonthSends(template, employees, fromIso));
 		} else if (template.kind === "new_hire_weekly") {
 			sends.push(...newHireWeekSends(template, employees, fromIso));
+		} else if (template.kind === "ceo_bll_birthday") {
+			sends.push(
+				...ceoBlLeaderBirthdaySends(template, employees, fromIso, ceoEmails),
+			);
 		} else {
 			sends.push(...ceoMonthSends(template, employees, fromIso, ceoEmails));
 		}

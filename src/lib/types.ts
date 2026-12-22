@@ -10,6 +10,7 @@ export type TemplateKind =
 	| "bll_monthly"
 	| "location_monthly"
 	| "ceo_anniversary"
+	| "ceo_bll_birthday"
 	| "new_hire_weekly";
 
 export type AnniversarySource = "originalHireDate" | "seniorityDate";
@@ -141,12 +142,19 @@ export const TEMPLATE_KIND_COPY: Record<
 		tab: "Location",
 		label: "Location-Based Monthly",
 		blurb:
-			"Two fixed reports of everyone, grouped by state, sent to the addresses you add.",
+			"One fixed report of upcoming birthdays, grouped by state, sent to the addresses you add.",
 	},
 	ceo_anniversary: {
 		tab: "CEO",
 		label: "CEO Milestones",
-		blurb: "Sent to the CEO on milestones you choose.",
+		blurb:
+			"Two fixed notes for the CEO: milestone anniversaries, and business line leader birthdays.",
+	},
+	ceo_bll_birthday: {
+		tab: "CEO",
+		label: "CEO BL Leader Birthdays",
+		blurb:
+			"Sent to the CEO ahead of the month, listing business line leader birthdays.",
 	},
 	new_hire_weekly: {
 		tab: "New Hires",
@@ -156,7 +164,7 @@ export const TEMPLATE_KIND_COPY: Record<
 };
 
 export function isCeoKind(kind: TemplateKind) {
-	return kind === "ceo_anniversary";
+	return kind === "ceo_anniversary" || kind === "ceo_bll_birthday";
 }
 
 export function isLocationKind(kind: TemplateKind) {
@@ -172,14 +180,15 @@ export function isAddressListKind(kind: TemplateKind) {
 }
 
 export function isFixedRecipientKind(kind: TemplateKind) {
-	return kind === "ceo_anniversary";
+	return isCeoKind(kind);
 }
 
 export function isMonthlyKind(kind: TemplateKind) {
 	return (
 		kind === "manager_monthly" ||
 		kind === "bll_monthly" ||
-		kind === "location_monthly"
+		kind === "location_monthly" ||
+		kind === "ceo_bll_birthday"
 	);
 }
 
@@ -188,6 +197,7 @@ export function milestoneTypeForTemplate(template: {
 	milestoneTypes: MilestoneType | string | null | undefined;
 }): MilestoneType {
 	if (template.kind === "ceo_anniversary") return "anniversary";
+	if (template.kind === "ceo_bll_birthday") return "birthday";
 	if (template.kind === "new_hire_weekly") return "hire";
 	return template.milestoneTypes === "birthday" ? "birthday" : "anniversary";
 }
@@ -267,20 +277,20 @@ export const FIXED_TEMPLATES: Array<{
 			"Hi,\n\nThese teammates have birthdays in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
 	},
 	{
-		kind: "location_monthly",
-		milestoneTypes: "anniversary",
-		defaultName: "Location Monthly Anniversary Digest",
-		defaultSubject: "Upcoming Anniversaries in {{month}}",
-		defaultBody:
-			"Hi,\n\nThese teammates have anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
-	},
-	{
 		kind: "ceo_anniversary",
 		milestoneTypes: "anniversary",
 		defaultName: "Employee Milestone Digest",
 		defaultSubject: "Milestones in {{month}}",
 		defaultBody:
 			"These teammates are marking milestones in {{month}}:\n\n{{employeeList}}",
+	},
+	{
+		kind: "ceo_bll_birthday",
+		milestoneTypes: "birthday",
+		defaultName: "CEO BL Leader Birthday Digest",
+		defaultSubject: "BL Leader Birthdays in {{month}}",
+		defaultBody:
+			"Hi,\n\nThese business line leaders have birthdays in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.",
 	},
 	{
 		kind: "new_hire_weekly",

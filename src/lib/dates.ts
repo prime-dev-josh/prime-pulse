@@ -87,6 +87,20 @@ export function formatDate(iso: string | null) {
 	}).format(date);
 }
 
+export function formatMonthDay(iso: string | null) {
+	if (!iso) return "No date";
+	const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+	if (!match) return "No date";
+	const month = Number(match[2]);
+	const day = Number(match[3]);
+	if (month < 1 || month > 12 || day < 1 || day > 31) return "No date";
+	return new Intl.DateTimeFormat("en-US", {
+		month: "short",
+		day: "numeric",
+		timeZone: "UTC",
+	}).format(new Date(Date.UTC(2000, month - 1, day)));
+}
+
 export function dateNote(iso: string | null) {
 	return iso?.startsWith("0000-") ? "Year not in ADP" : null;
 }

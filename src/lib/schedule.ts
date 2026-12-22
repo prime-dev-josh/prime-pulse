@@ -1,3 +1,4 @@
+import { formatMonthDay } from "#/lib/dates";
 import { stateName } from "#/lib/offices";
 import type { EmployeeRow, MilestoneType, TemplateKind } from "#/lib/types";
 
@@ -67,6 +68,15 @@ export const PLACEHOLDERS: Record<
 			token: "{{employeeList}}",
 			meaning:
 				"Every milestone that month: name, years, date, and home address",
+			subject: false,
+		},
+		{ token: "{{count}}", meaning: "How many people are listed" },
+	],
+	ceo_bll_birthday: [
+		{ token: "{{month}}", meaning: "The month being reported" },
+		{
+			token: "{{employeeList}}",
+			meaning: "Each business line leader's name, birthday, and work office",
 			subject: false,
 		},
 		{ token: "{{count}}", meaning: "How many people are listed" },
@@ -233,11 +243,8 @@ export function hireWindow(sendIso: string) {
 	return { start: addDays(sendIso, -6), end: sendIso };
 }
 
-export function hireEventDate(employee: {
-	hireDate?: string | null;
-	anniversaryDate?: string | null;
-}) {
-	return employee.hireDate ?? employee.anniversaryDate ?? null;
+export function hireEventDate(employee: { hireDate?: string | null }) {
+	return employee.hireDate ?? null;
 }
 
 export type NewHirePreviewValues = {
@@ -383,7 +390,11 @@ export function employeeListText(
 				return `• ${person.displayName} — hired ${formatDate(person.date)} · ${title} · ${office} · ${address}`;
 			}
 			const office = person.officeName ? ` · ${person.officeName}` : "";
-			return `• ${person.displayName} — ${kind} ${formatDate(person.date)}${years}${office}`;
+			const date =
+				kind === "birthday"
+					? formatMonthDay(person.date)
+					: formatDate(person.date);
+			return `• ${person.displayName} — ${kind} ${date}${years}${office}`;
 		})
 		.join("\n");
 }
@@ -625,6 +636,24 @@ export function locationMonthMarks(
 	};
 }
 
+export function ceoBlLeaderBirthdayMarks(
+	leaders: EmployeeRow[],
+	formatDate: (iso: string) => string,
+	leadDays = 14,
+	fromIso = todayIso(),
+) {
+	return {
+		...monthMarksForPeople(
+			leaders,
+			"birthday",
+			formatDate,
+			leadDays,
+			fromIso,
+			"(No business line leader birthdays this month.)",
+		),
+	};
+}
+
 export function managerMonthMarks(
 	reports: EmployeeRow[],
 	manager: EmployeeRow,
@@ -750,7 +779,7 @@ export function previewPlaceholders(
 			month: "January 2027",
 			count: 2,
 			employeeList:
-				"• Alex Rivera — birthday January 12, 2027 · Virginia - Fairfax\n• Sam Ortiz — birthday January 20, 2027 · Ohio - Columbus",
+				"• Alex Rivera — birthday January 12 · Virginia - Fairfax\n• Sam Ortiz — birthday January 20 · Ohio - Columbus",
 		};
 	}
 	if (kind === "location_monthly") {
@@ -759,7 +788,7 @@ export function previewPlaceholders(
 			month: "January 2027",
 			count: 4,
 			employeeList:
-				"Florida\nFlorida - Lake Worth\n• Alex Rivera — birthday January 12, 2027\n\nOhio\nOhio - Columbus\n• Sam Ortiz — birthday January 20, 2027\n\nRemote\nRemote\n• Riley Chen — birthday January 27, 2027\n\nUnknown\nCT02\n• Jordan Lee — birthday January 30, 2027",
+				"Florida\nFlorida - Lake Worth\n• Alex Rivera — birthday January 12\n\nOhio\nOhio - Columbus\n• Sam Ortiz — birthday January 20\n\nRemote\nRemote\n• Riley Chen — birthday January 27\n\nUnknown\nCT02\n• Jordan Lee — birthday January 30",
 		};
 	}
 	if (kind === "new_hire_weekly") {
@@ -771,6 +800,14 @@ export function previewPlaceholders(
 			count: 2,
 			employeeList:
 				"• Alex Rivera — hired January 12, 2027 · Project Engineer · Virginia - Fairfax · 18 Courtland St Apt 4, Fairfax, VA 22030\n• Sam Ortiz — hired January 15, 2027 · Inspector · Ohio - Columbus · 901 High St, Columbus, OH 43215",
+		};
+	}
+	if (kind === "ceo_bll_birthday") {
+		return {
+			month: "January 2027",
+			count: 2,
+			employeeList:
+				"• Morgan Blake — birthday January 12 · Virginia - Fairfax\n• Riley Chen — birthday January 20 · Ohio - Columbus",
 		};
 	}
 	if (kind === "ceo_anniversary") {

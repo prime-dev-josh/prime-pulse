@@ -52,8 +52,9 @@ export function groupSendsByDate(rows: UpcomingSend[]) {
 export function countsByMilestone(sends: UpcomingSend[]) {
 	const counts: Partial<Record<MilestoneType, number>> = {};
 	for (const send of sends) {
-		for (const person of send.employees) {
-			counts[person.milestoneType] = (counts[person.milestoneType] ?? 0) + 1;
+		const types = new Set(send.employees.map((person) => person.milestoneType));
+		for (const type of types) {
+			counts[type] = (counts[type] ?? 0) + 1;
 		}
 	}
 	return counts;

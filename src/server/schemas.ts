@@ -20,6 +20,7 @@ export const templateKind = z.enum([
 	"bll_monthly",
 	"location_monthly",
 	"ceo_anniversary",
+	"ceo_bll_birthday",
 	"new_hire_weekly",
 ]);
 
@@ -129,6 +130,10 @@ export const setTemplateEnabledSchema = z.object({
 
 export const ceoYearMarksSchema = z.object({
 	years: z.array(z.number().int().min(1).max(80)).min(1).max(40),
+	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
+});
+
+export const ceoBlLeaderBirthdaySchema = z.object({
 	daysBeforeMonthStart: z.number().int().min(0).max(28).default(14),
 });
 

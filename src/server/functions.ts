@@ -10,6 +10,7 @@ import {
 } from "#/server/emailTracking";
 import {
 	listBllPreview,
+	listCeoBlLeaderBirthdays,
 	listCeoYearMarks,
 	listEmployees,
 	listLocationPreview,
@@ -24,6 +25,7 @@ import {
 } from "#/server/primepulse";
 import {
 	bllPreviewSchema,
+	ceoBlLeaderBirthdaySchema,
 	ceoYearMarksSchema,
 	emailAnalyticsSchema,
 	locationPreviewSchema,
@@ -116,6 +118,7 @@ async function buildTemplateTestMessage(data: {
 			media: data.emailMedia,
 			origin: process.env.PUBLIC_APP_ORIGIN?.trim() || "",
 			disclaimer: false,
+			kind: data.kind,
 			listPlaceLabel: data.kind === "ceo_anniversary" ? "Address" : "Office",
 		}),
 		Recipients: [to],
@@ -200,6 +203,12 @@ export const setEmailTemplateEnabled = createServerFn({ method: "POST" })
 		await setTemplateEnabled(data);
 		return { ok: true };
 	});
+
+export const getCeoBlLeaderBirthdays = createServerFn({ method: "POST" })
+	.validator((input: unknown) => parseInput(ceoBlLeaderBirthdaySchema, input))
+	.handler(async ({ data }) =>
+		listCeoBlLeaderBirthdays(data.daysBeforeMonthStart),
+	);
 
 export const getCeoYearMarks = createServerFn({ method: "POST" })
 	.validator((input: unknown) => parseInput(ceoYearMarksSchema, input))

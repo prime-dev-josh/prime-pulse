@@ -91,6 +91,9 @@ function matchesKind(
 	sendKind: TemplateKind,
 ) {
 	if (kind === "all") return true;
+	if (kind === "ceo_anniversary") {
+		return sendKind === "ceo_anniversary" || sendKind === "ceo_bll_birthday";
+	}
 	return sendKind === kind;
 }
 
@@ -447,7 +450,7 @@ function SendTable({
 		<div className="min-h-0 flex-1 overflow-auto">
 			<table className="w-full min-w-[640px] border-separate border-spacing-0 text-left text-sm">
 				<caption className="sr-only">Upcoming template sends</caption>
-				<thead className="bg-muted text-xs uppercase tracking-wide text-muted-foreground">
+				<thead className="sticky top-0 z-[2] bg-muted text-xs uppercase tracking-wide text-muted-foreground">
 					<tr>
 						<th className="sticky top-0 z-[2] bg-muted px-4 py-3 font-semibold">
 							Template
