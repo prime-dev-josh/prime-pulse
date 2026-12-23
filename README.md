@@ -14,7 +14,15 @@ The weekly new-hire digest sends every Friday. It lists everyone whose `HireDate
 
 **Calendar.** Month view of who would receive a note, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Day badges count the notes going out that day, split by birthday, anniversary, and new hire. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
 
-**Engagement.** Opens are image loads for messages queued in the selected range, America/New_York. Two tabs: Overview (recipients, open rate, total opens, and the daily chart) and Recipients. Recipients includes a By template row of cards that lists every template, including ones with no sends. Selecting a card scopes Overview, the recipient list, and the PDF and CSV exports. Show all clears that scope.
+**Engagement.** Opens are image loads and clicks are tracked link follows for messages queued in the selected range, America/New_York. Two tabs: Overview (recipients, open rate, total opens, and the daily chart) and Recipients. Recipients includes a By template row of cards that lists every template, including ones with no sends. Selecting a card scopes Overview, the recipient list, and the PDF and CSV exports. Show all clears that scope.
+
+## Tracking
+
+Each published To address gets its own 64-character token, a `/t/o/{token}` pixel, and `/t/c/{token}` links. App Service Easy Auth must exclude `/t/*`, because mailbox clients load those URLs with no Pulse login.
+
+A hit is recorded only when that token already exists on an `EmailSend` row. `/t/c` redirects only to an address stored for that send. Mail queued before link storage still accepts a normal `http` or `https` target when the send has no stored links. Each client address can make 300 tracking requests a minute. Over that limit, the pixel still returns and the write is skipped; a click returns 429.
+
+Opens and clicks stop writing 90 days after the send is queued. An expired open still returns the pixel. An expired click still reaches the stored address.
 
 ## Run locally
 
@@ -34,7 +42,7 @@ The app is at http://localhost:3000. `az login` is how local SQL calls get a tok
 | --- | --- | --- |
 | `SERVICE_BUS_CONNECTION_STRING` | To send | `primeit-servicebus` connection string, including the `Endpoint=` prefix. Send Test, `npm run publish-send-due`, and `npm run publish-send-now` refuse to run when this is empty. |
 | `SERVICE_BUS_EMAIL_QUEUE` | To send | `email-noreply-queue-staging` stores the JSON and does not mail. `email-noreply-queue` is the queue the worker sends. |
-| `PUBLIC_APP_ORIGIN` | To track | Origin baked into open pixels and tracked links. Local: `http://localhost:3000`. Production: the public site URL, no trailing slash. `publish-send-due` has no browser request, so an empty value publishes with no tracking row. |
+| `PUBLIC_APP_ORIGIN` | To track | Origin baked into `/t/o` pixels and `/t/c` links. Local: `http://localhost:3000`. Production: the public site URL, no trailing slash. `publish-send-due` has no browser request, so an empty value publishes with no tracking row. |
 | `PRIME_CEO_EMAIL` | No | CEO mailbox for CEO notes and `{{ceoEmail}}` CC. Defaults to `kbergman@primeeng.com`. |
 | `AZURE_SQL_SERVER` | No | Defaults to `sql-primeae-eastus2.database.windows.net`. |
 | `AZURE_SQL_DATABASE` | No | Pulse tables. Defaults to `atg-requirements`. |

@@ -232,6 +232,13 @@ CREATE TABLE [primepulse].[EmailEvent] (
 )
 CREATE INDEX IX_primepulse_EmailEvent_send
 	ON [primepulse].[EmailEvent](sendId, kind, at);`,
+		`IF OBJECT_ID(N'primepulse.EmailSendLink', N'U') IS NULL
+CREATE TABLE [primepulse].[EmailSendLink] (
+	sendId int NOT NULL,
+	url nvarchar(2000) NOT NULL,
+	CONSTRAINT PK_primepulse_EmailSendLink PRIMARY KEY (sendId, url),
+	CONSTRAINT FK_primepulse_EmailSendLink_send FOREIGN KEY (sendId) REFERENCES [primepulse].[EmailSend](id) ON DELETE CASCADE
+);`,
 	];
 	try {
 		for (const batch of batches) {

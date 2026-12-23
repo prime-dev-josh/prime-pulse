@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import {
 	instrumentEmailHtml,
+	safeClickTarget,
+	trackableClickTargets,
+	trackingExpired,
 	trackingOrigin,
 	trackingToken,
 } from "#/lib/email-tracking";
@@ -118,13 +121,14 @@ export async function publishTrackedEmails(input: TrackedSendInput) {
 			VALUES (@token, @templateId, @oid, @email, @name, @subject)
 		`);
 		const sendId = Number(inserted.recordset?.[0]?.id ?? 0);
-		const message: ServiceBusEmail = {
-			Subject: input.subject,
-			Body: instrumentEmailHtml(input.html, origin, token),
-			Recipients: [recipient],
-			CcRecipients: cc,
-		};
 		try {
+			if (sendId) await storeSendLinks(pool, sendId, input.html);
+			const message: ServiceBusEmail = {
+				Subject: input.subject,
+				Body: instrumentEmailHtml(input.html, origin, token),
+				Recipients: [recipient],
+				CcRecipients: cc,
+			};
 			await publishEmail(message);
 		} catch (error) {
 			if (sendId) {
@@ -139,41 +143,91 @@ export async function publishTrackedEmails(input: TrackedSendInput) {
 	}
 }
 
+async function storeSendLinks(
+	pool: Awaited<ReturnType<typeof sqlPool>>,
+	sendId: number,
+	html: string,
+) {
+	for (const url of trackableClickTargets(html)) {
+		const request = pool.request();
+		request.input("sendId", sql.Int, sendId);
+		request.input("url", sql.NVarChar(2000), url);
+		await request.query(`
+			INSERT INTO [primepulse].[EmailSendLink] (sendId, url)
+			VALUES (@sendId, @url)
+		`);
+	}
+}
+
+async function sendForToken(token: string) {
+	await ensurePrimepulseSchema();
+	const pool = await sqlPool();
+	const request = pool.request();
+	request.input("token", sql.NVarChar(64), token);
+	const result = await request.query(`
+		SELECT id, queuedAt
+		FROM [primepulse].[EmailSend]
+		WHERE token = @token
+	`);
+	const row = result.recordset?.[0];
+	const sendId = Number(row?.id ?? 0);
+	if (!sendId) return null;
+	return { sendId, expired: trackingExpired(row?.queuedAt) };
+}
+
 export async function recordEmailOpen(rawToken: string) {
 	const token = trackingToken(rawToken);
 	if (!token) return;
 	try {
-		await ensurePrimepulseSchema();
+		const send = await sendForToken(token);
+		if (!send || send.expired) return;
 		const pool = await sqlPool();
 		const request = pool.request();
-		request.input("token", sql.NVarChar(64), token);
+		request.input("sendId", sql.Int, send.sendId);
 		await request.query(`
 			INSERT INTO [primepulse].[EmailEvent] (sendId, kind)
-			SELECT id, N'open'
-			FROM [primepulse].[EmailSend]
-			WHERE token = @token
+			VALUES (@sendId, N'open')
 		`);
 	} catch {
 		/* A tracking miss must not break the image response. */
 	}
 }
 
-export async function recordEmailClick(rawToken: string, target: string) {
+/**
+ * Returns the original address only when the token matches a send and the
+ * URL was on that note. Sends queued before link storage still accept a
+ * normalized http(s) target so already-delivered mail keeps working.
+ * After the tracking TTL the reader still reaches that address, and the
+ * click is not recorded.
+ */
+export async function resolveTrackedClick(
+	rawToken: string,
+	rawTarget: string | null,
+) {
 	const token = trackingToken(rawToken);
-	if (!token) return false;
-	await ensurePrimepulseSchema();
+	const target = safeClickTarget(rawTarget);
+	if (!token || !target) return null;
+	const send = await sendForToken(token);
+	if (!send) return null;
 	const pool = await sqlPool();
-	const request = pool.request();
-	request.input("token", sql.NVarChar(64), token);
-	request.input("url", sql.NVarChar(2000), target);
-	const result = await request.query(`
-		INSERT INTO [primepulse].[EmailEvent] (sendId, kind, url)
-		OUTPUT INSERTED.id AS id
-		SELECT id, N'click', @url
-		FROM [primepulse].[EmailSend]
-		WHERE token = @token
+	const links = pool.request();
+	links.input("sendId", sql.Int, send.sendId);
+	const stored = await links.query(`
+		SELECT url
+		FROM [primepulse].[EmailSendLink]
+		WHERE sendId = @sendId
 	`);
-	return (result.recordset?.length ?? 0) > 0;
+	const allowed = (stored.recordset ?? []).map((row) => String(row.url ?? ""));
+	if (allowed.length > 0 && !allowed.includes(target)) return null;
+	if (send.expired) return target;
+	const event = pool.request();
+	event.input("sendId", sql.Int, send.sendId);
+	event.input("url", sql.NVarChar(2000), target);
+	await event.query(`
+		INSERT INTO [primepulse].[EmailEvent] (sendId, kind, url)
+		VALUES (@sendId, N'click', @url)
+	`);
+	return target;
 }
 
 export type EmailAnalytics = {
