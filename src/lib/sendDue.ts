@@ -14,6 +14,10 @@ import {
 	roleEmails,
 } from "#/lib/hierarchy";
 import {
+	type EmailAttachment,
+	locationCsvAttachment,
+} from "#/lib/location-csv";
+import {
 	DEFAULT_CEO_EMAIL,
 	isEmailAddress,
 	resolveCeoEmails,
@@ -55,6 +59,7 @@ export type OutboundEmail = {
 	Body: string;
 	Recipients: string[];
 	CcRecipients: string[];
+	Attachments?: EmailAttachment[];
 };
 
 export type DueMessage = {
@@ -485,6 +490,13 @@ function compose(
 		}),
 		Recipients: recipients,
 		CcRecipients: ccRecipients,
+		...(template.kind === "location_monthly"
+			? {
+					Attachments: [
+						locationCsvAttachment(body, String(values.month ?? "")),
+					],
+				}
+			: {}),
 	};
 	return {
 		kind: template.kind,

@@ -10,13 +10,18 @@ import {
 import type { EmployeeRow } from "#/lib/types";
 import { sql, sqlPool } from "#/server/azureSql";
 import { ensurePrimepulseSchema } from "#/server/primepulse";
-import { publishEmail, type ServiceBusEmail } from "#/server/serviceBus";
+import {
+	publishEmail,
+	type ServiceBusAttachment,
+	type ServiceBusEmail,
+} from "#/server/serviceBus";
 
 export type TrackedSendInput = {
 	subject: string;
 	html: string;
 	recipients: string[];
 	cc: string[];
+	attachments?: ServiceBusAttachment[];
 	templateId: number | null;
 	associateOID: string | null;
 	people?: Array<Pick<EmployeeRow, "associateOID" | "displayName" | "email">>;
@@ -94,6 +99,7 @@ export async function publishTrackedEmails(input: TrackedSendInput) {
 			Body: input.html,
 			Recipients: recipients,
 			CcRecipients: cc,
+			...(input.attachments?.length ? { Attachments: input.attachments } : {}),
 		});
 		return;
 	}
@@ -128,6 +134,9 @@ export async function publishTrackedEmails(input: TrackedSendInput) {
 				Body: instrumentEmailHtml(input.html, origin, token),
 				Recipients: [recipient],
 				CcRecipients: cc,
+				...(input.attachments?.length
+					? { Attachments: input.attachments }
+					: {}),
 			};
 			await publishEmail(message);
 		} catch (error) {

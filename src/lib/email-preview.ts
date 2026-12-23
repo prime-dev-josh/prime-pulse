@@ -153,7 +153,7 @@ function renderBodyHtml(
 	return parts.join("");
 }
 
-type EmployeeListRow = {
+export type EmployeeListRow = {
 	name: string;
 	kind: "birthday" | "anniversary" | "hired";
 	date: string;
@@ -163,7 +163,7 @@ type EmployeeListRow = {
 	title: string;
 };
 
-function parseEmployeeList(text: string): {
+export function parseEmployeeList(text: string): {
 	title: string | null;
 	groups: Array<{ heading: string | null; rows: EmployeeListRow[] }>;
 } | null {

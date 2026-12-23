@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 import { buildEmployeeHierarchy } from "#/lib/hierarchy";
+import { locationCsvAttachment } from "#/lib/location-csv";
 import { DEFAULT_CEO_EMAIL, resolveCeoEmails } from "#/lib/notify";
 import { resolveTemplateCc } from "#/lib/sendDue";
 import { currentUserEmail } from "#/server/currentUser";
@@ -123,6 +124,9 @@ async function buildTemplateTestMessage(data: {
 		}),
 		Recipients: [to],
 		CcRecipients: cc,
+		...(data.kind === "location_monthly"
+			? { Attachments: [locationCsvAttachment(data.body)] }
+			: {}),
 		resolvedFor: person
 			? {
 					displayName: person.displayName,
@@ -164,6 +168,7 @@ export const sendTemplateTest = createServerFn({ method: "POST" })
 			html: message.Body,
 			recipients: message.Recipients,
 			cc: message.CcRecipients,
+			attachments: message.Attachments,
 			templateId: data.templateId ?? null,
 			associateOID: message.resolvedFor?.associateOID ?? null,
 			people: message.resolvedFor

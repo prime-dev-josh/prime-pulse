@@ -1,10 +1,17 @@
 import { ServiceBusClient } from "@azure/service-bus";
 
+export type ServiceBusAttachment = {
+	Name: string;
+	ContentType: string;
+	ContentBytes: string;
+};
+
 export type ServiceBusEmail = {
 	Subject: string;
 	Body: string;
 	Recipients: string[];
 	CcRecipients: string[];
+	Attachments?: ServiceBusAttachment[];
 };
 
 function envValue(name: string, viteName: string) {

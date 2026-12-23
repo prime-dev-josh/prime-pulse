@@ -12,6 +12,8 @@ Employee birthday and anniversary notes use a From/Until send window in `America
 
 The weekly new-hire digest sends every Friday. It lists everyone whose `HireDate` falls from Saturday through Friday, including the send day. To and CC are editable. Defaults are `kbergman@primeeng.com` and `jcopp@primeeng.com` on To, and `mqualls@primeeng.com` and `saul.bilancieri@primeeng.com` on CC. The list includes job title, office, and home address. `{{weekOf}}` is the Monday of that hire week. The default subject is `New hires for the week of {{weekOf}}`.
 
+The location birthday note also attaches a CSV of the same table in the email. The file includes headers for State, Office, Teammate, and Date.
+
 **Calendar.** Month view of who would receive a note, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Day badges count the notes going out that day, split by birthday, anniversary, and new hire. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
 
 **Engagement.** Opens are image loads and clicks are tracked link follows for messages queued in the selected range, America/New_York. Two tabs: Overview (recipients, open rate, total opens, and the daily chart) and Recipients. Recipients includes a By template row of cards that lists every template, including ones with no sends. Selecting a card scopes Overview, the recipient list, and the PDF and CSV exports. Show all clears that scope.
@@ -72,7 +74,7 @@ PUBLIC_APP_ORIGIN=http://localhost:3000
 
 SQL still uses `az login` locally and the managed identity on App Service. `scripts/grant-app-identity.sql` is the SQL grant for the current Pulse identity. The identity needs reader access on `analytics-prod` and the existing Pulse roles on `atg-requirements`. Employee roster fields, including `BirthMonth`, `BirthDay`, and `SeniorityDate`, come only from `analytics-prod.adp.Employee`.
 
-Send Test and `--publish` put `{ Subject, Body, Recipients, CcRecipients }` on the queue as one JSON object. `email-worker-fa` binds that to `EmailMessage` and sends it. Pulse does not call Microsoft Graph.
+Send Test and `--publish` put `{ Subject, Body, Recipients, CcRecipients }` on the queue as one JSON object. Location notes also include `Attachments`: `{ Name, ContentType, ContentBytes }`, with `ContentBytes` as a base64 string. `email-worker-fa` binds that to `EmailMessage` and sends it. Pulse does not call Microsoft Graph.
 
 Send Test is available only when `NODE_ENV` is not `production`.
 

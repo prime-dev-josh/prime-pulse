@@ -85,6 +85,7 @@ for (const message of plan.messages) {
 			html: message.email.Body,
 			recipients: message.email.Recipients,
 			cc: message.email.CcRecipients,
+			attachments: message.email.Attachments,
 			templateId: message.skip.templateId,
 			associateOID: message.skip.associateOID,
 			people: employees,
