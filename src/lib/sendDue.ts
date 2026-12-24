@@ -10,7 +10,7 @@ import {
 	directReportsOf,
 	findCeo,
 	listBlLeaders,
-	listManagers,
+	listManagerDigestRecipients,
 	roleEmails,
 } from "#/lib/hierarchy";
 import {
@@ -233,7 +233,7 @@ function collectTemplate(
 	if (!monthly.due) return;
 	const marksFrom = ignoreSchedule ? monthly.monthStart : today;
 	if (template.kind === "manager_monthly") {
-		for (const option of listManagers(employees)) {
+		for (const option of listManagerDigestRecipients(employees)) {
 			const manager = employees.find(
 				(employee) => employee.associateOID === option.associateOID,
 			);

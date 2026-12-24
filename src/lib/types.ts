@@ -130,7 +130,7 @@ export const TEMPLATE_KIND_COPY: Record<
 		tab: "Manager",
 		label: "Manager Monthly",
 		blurb:
-			"Two fixed reports: upcoming birthdays, and upcoming work anniversaries.",
+			"Two fixed reports for managers who are not business line leaders: upcoming birthdays, and upcoming work anniversaries.",
 	},
 	bll_monthly: {
 		tab: "BL Leader",

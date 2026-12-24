@@ -204,7 +204,7 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
 	return (
 		<AppShell
 			heading="Calendar"
-			title="Who would get a note from the templates that are turned on. Nothing is sent from this screen."
+			title="Who would get a note over the next 3 months from the templates that are turned on. Nothing is sent from this screen."
 		>
 			<section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
 				<div className="flex shrink-0 flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center">

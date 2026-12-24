@@ -4,7 +4,7 @@ import {
 	descendantsOf,
 	directReportsOf,
 	listBlLeaders,
-	listManagers,
+	listManagerDigestRecipients,
 } from "#/lib/hierarchy";
 import { isEmailAddress } from "#/lib/notify";
 import {
@@ -473,12 +473,12 @@ export async function listManagerPreview(
 	managerOid?: string,
 ): Promise<
 	ManagerPreviewValues & {
-		managers: ReturnType<typeof listManagers>;
+		managers: ReturnType<typeof listManagerDigestRecipients>;
 		selectedOid: string | null;
 	}
 > {
 	const employees = await listEmployees();
-	const managers = listManagers(employees);
+	const managers = listManagerDigestRecipients(employees);
 	const selected =
 		managers.find((manager) => manager.associateOID === managerOid) ??
 		managers[0] ??

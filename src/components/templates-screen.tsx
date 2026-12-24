@@ -270,8 +270,8 @@ function templateBlurb(kind: TemplateKind, type: MilestoneType) {
 	}
 	if (kind === "manager_monthly") {
 		if (type === "birthday")
-			return "Sent to each manager ahead of the month, listing upcoming birthdays.";
-		return "Sent to each manager ahead of the month, listing upcoming work anniversaries.";
+			return "Sent to each manager who is not a business line leader ahead of the month, listing upcoming birthdays.";
+		return "Sent to each manager who is not a business line leader ahead of the month, listing upcoming work anniversaries.";
 	}
 	if (kind === "bll_monthly") {
 		if (type === "birthday")
@@ -321,7 +321,7 @@ function ruleSummary(template: EmailTemplate) {
 		const audience =
 			template.kind === "bll_monthly"
 				? "each business line leader"
-				: "each manager";
+				: "each manager who is not a business line leader";
 		return `To ${audience}, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, for ${focus} in the coming month.`;
 	}
 	return `To the CEO, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, on ${yearsLabel(template.anniversaryYears)} milestones in the coming month.`;

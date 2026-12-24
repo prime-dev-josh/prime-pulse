@@ -6,7 +6,7 @@ Mail is published to Azure Service Bus. `email-worker-fa` reads the queue and se
 
 ## Screens
 
-**Templates.** Fixed notes: employee birthday, employee anniversary, manager birthday, manager anniversary, business line leader birthday, business line leader anniversary, location birthday, CEO milestones, CEO business line leader birthdays, and a weekly new-hire digest. The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
+**Templates.** Fixed notes: employee birthday, employee anniversary, manager birthday, manager anniversary, business line leader birthday, business line leader anniversary, location birthday, CEO milestones, CEO business line leader birthdays, and a weekly new-hire digest. Manager monthly notes go to managers who have direct reports and are not business line leaders. Business line leaders already receive the full line in their own monthly notes. The body can be bold, italic, or underline, a size (12, 14, 15, 18, 22, or 28), or a color. Swatches are Prime navy, indigo, orange, orange dark, jade, and red. A custom color is allowed. That formatting is saved with the template and is included in the preview and in the HTML queued to Service Bus. Body text wraps. Images and GIFs are centered, and the orange corner resizes them. An uploaded file is compressed in the editor before save so the preview is the file that will be queued. GIF frames stay intact. The editor, the preview, and the queued HTML share Arial 15px on a 24px line, in a 584px column, so Outlook keeps the same wraps and spacing.
 
 Employee birthday and anniversary notes use a From/Until send window in `America/New_York`. Until must be at least one minute after From. Each note sends at a stable random time in that window. Weekend wording is its own field. Insert `{{weekendNote}}` in the body; Pulse fills it only when the milestone falls on Saturday or Sunday.
 
@@ -14,7 +14,7 @@ The weekly new-hire digest sends every Friday. It lists everyone whose `HireDate
 
 The location birthday note also attaches a CSV of the same table in the email. The file includes headers for State, Office, Teammate, and Date.
 
-**Calendar.** Month view of who would receive a note, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Day badges count the notes going out that day, split by birthday, anniversary, and new hire. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
+**Calendar.** Live forecast of who would receive a note over the next 3 months, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Every monthly digest in that window is included on its send day. Day badges count the notes going out that day, split by birthday, anniversary, and new hire. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
 
 **Engagement.** Opens are image loads and clicks are tracked link follows for messages queued in the selected range, America/New_York. Two tabs: Overview (recipients, open rate, total opens, and the daily chart) and Recipients. Recipients includes a By template row of cards that lists every template, including ones with no sends. Selecting a card scopes Overview, the recipient list, and the PDF and CSV exports. Show all clears that scope.
 
@@ -80,7 +80,7 @@ Send Test is available only when `NODE_ENV` is not `production`.
 
 ## Due mail
 
-Monthly, location, and CEO templates send at `sendAt` in `America/New_York`, on the day they are due. Employee birthday and anniversary notes send at a stable random time inside that template's From/Until window, and only while the clock is still inside it. The weekly new-hire digest sends on Friday at its `sendAt`, listing hires from the Saturday six days earlier through that Friday. Digest lists are alphabetical by name.
+Monthly, location, and CEO templates send at `sendAt` in `America/New_York`, on the day they are due. Manager monthly notes skip business line leaders. Employee birthday and anniversary notes send at a stable random time inside that template's From/Until window, and only while the clock is still inside it. The weekly new-hire digest sends on Friday at its `sendAt`, listing hires from the Saturday six days earlier through that Friday. Digest lists are alphabetical by name.
 
 ```bash
 npm run send-summary

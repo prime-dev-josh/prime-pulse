@@ -93,6 +93,15 @@ export function listManagers(employees: EmployeeRow[]) {
 		);
 }
 
+export function listManagerDigestRecipients(employees: EmployeeRow[]) {
+	const leaders = new Set(
+		listBlLeaders(employees).map((leader) => leader.associateOID),
+	);
+	return listManagers(employees).filter(
+		(manager) => !leaders.has(manager.associateOID),
+	);
+}
+
 export function directReportsOf(managerOid: string, employees: EmployeeRow[]) {
 	return employees
 		.filter(
