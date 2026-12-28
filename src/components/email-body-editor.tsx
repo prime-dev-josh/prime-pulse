@@ -39,7 +39,6 @@ import {
 	EMAIL_BODY_SIZE_PX,
 	EMAIL_BODY_WIDTH,
 	EMAIL_FONT,
-	EMAIL_INK,
 } from "#/lib/email-preview";
 import { cn } from "#/lib/utils";
 
@@ -282,13 +281,17 @@ export const EmailBodyEditor = forwardRef<
 							<span className="flex flex-col items-center leading-none">
 								<span
 									className="text-[13px] font-bold"
-									style={{ color: marks.color || EMAIL_INK }}
+									style={{
+										color: marks.color || "var(--card-foreground)",
+									}}
 								>
 									A
 								</span>
 								<span
 									className="mt-px h-[3px] w-3.5 rounded-[1px]"
-									style={{ background: marks.color || EMAIL_INK }}
+									style={{
+										background: marks.color || "var(--card-foreground)",
+									}}
 								/>
 							</span>
 						}
@@ -510,7 +513,7 @@ export const EmailBodyEditor = forwardRef<
 				suppressContentEditableWarning
 				className={cn(
 					"box-border min-h-48 w-full overflow-x-hidden overflow-y-auto bg-card py-2 outline-none",
-					"whitespace-pre-wrap break-words [&_a]:text-[#24338a] [&_a]:underline",
+					"whitespace-pre-wrap break-words text-card-foreground [&_a]:text-[var(--brand-indigo-fg)] [&_a]:underline",
 				)}
 				style={{
 					paddingLeft: EDITOR_PAD_X_PX,
@@ -518,7 +521,7 @@ export const EmailBodyEditor = forwardRef<
 					fontFamily: EMAIL_FONT,
 					fontSize: `${EMAIL_BODY_SIZE_PX}px`,
 					lineHeight: `${EMAIL_BODY_LINE_PX}px`,
-					color: EMAIL_INK,
+					color: "var(--card-foreground)",
 				}}
 				onInput={() => {
 					const root = rootRef.current;
@@ -659,7 +662,10 @@ function FormatPopover({
 		if (!open) return;
 		function onDoc(event: MouseEvent) {
 			const node = event.target as Node;
-			if (buttonRef.current?.contains(node) || panelRef.current?.contains(node)) {
+			if (
+				buttonRef.current?.contains(node) ||
+				panelRef.current?.contains(node)
+			) {
 				return;
 			}
 			onOpenChange(false);
@@ -762,7 +768,11 @@ function readInlineHref(root: HTMLElement, selection: Selection) {
 function selectedTextAsHref(root: HTMLElement | null) {
 	if (!root) return "";
 	const selection = window.getSelection();
-	if (!selection || !selection.anchorNode || !root.contains(selection.anchorNode)) {
+	if (
+		!selection ||
+		!selection.anchorNode ||
+		!root.contains(selection.anchorNode)
+	) {
 		return "";
 	}
 	return sanitizeHref(selection.toString().trim()) ?? "";
