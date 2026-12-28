@@ -1,21 +1,23 @@
 import { FluentProvider } from "@fluentui/react-components";
 import {
+	type CSSProperties,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useMemo,
 	useState,
-	type CSSProperties,
-	type ReactNode,
 } from "react";
 import { revealApp } from "#/theme/PrimeSplash";
-import { ThemeContext } from "#/theme/themeContext";
 import {
+	artVars,
 	findTheme,
+	inSeason,
 	PRIME_LIGHT,
+	type PrimeTheme,
 	systemDefaultTheme,
 	THEME_STORAGE_KEY,
-	type PrimeTheme,
 } from "#/theme/primeThemes";
+import { ThemeContext } from "#/theme/themeContext";
 
 /**
  * Paints the PRIME theme catalog. The choice lives in this browser; there is no
@@ -42,10 +44,26 @@ export function PrimeThemeProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	useEffect(() => {
+		if (!hydrated) return;
+		const checkSeason = () => {
+			setThemeState((current) => (inSeason(current) ? current : systemTheme()));
+		};
+		checkSeason();
+		document.addEventListener("visibilitychange", checkSeason);
+		const id = window.setInterval(checkSeason, 60 * 60 * 1000);
+		return () => {
+			document.removeEventListener("visibilitychange", checkSeason);
+			window.clearInterval(id);
+		};
+	}, [hydrated]);
+
+	useEffect(() => {
 		document.body.dataset.primeTheme = theme.id;
 		document.documentElement.dataset.primeTheme = theme.id;
 		document.documentElement.classList.toggle("dark", theme.isDark);
-		document.documentElement.style.colorScheme = theme.isDark ? "dark" : "light";
+		document.documentElement.style.colorScheme = theme.isDark
+			? "dark"
+			: "light";
 		document.body.style.background = theme.shell["--prime-page-bg"];
 	}, [theme]);
 
@@ -64,7 +82,11 @@ export function PrimeThemeProvider({ children }: { children: ReactNode }) {
 			<FluentProvider
 				theme={theme.theme}
 				style={
-					{ ...theme.shell, background: "var(--prime-page-bg)" } as CSSProperties
+					{
+						...theme.shell,
+						...artVars(theme),
+						background: "var(--prime-page-bg)",
+					} as CSSProperties
 				}
 			>
 				{children}

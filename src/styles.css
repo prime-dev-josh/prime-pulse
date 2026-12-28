@@ -182,6 +182,104 @@ html[data-prime-theme="indigo"] {
 	--bg-base: #24338a;
 }
 
+html[data-prime-theme="new-years"] {
+	--bg-base: #000000;
+	--foreground: #ffffff;
+	--card: #c0c0c0;
+	--card-foreground: #1a1a1a;
+	--popover: #c0c0c0;
+	--popover-foreground: #1a1a1a;
+	--muted: #b0b0b0;
+	--muted-foreground: #3a3a3a;
+	--border: rgba(26, 26, 26, 0.28);
+	--input: rgba(26, 26, 26, 0.28);
+}
+
+html[data-prime-theme="valentines-day"] {
+	--bg-base: #fddaf1;
+	--foreground: #231b4b;
+	--card: #ffffff;
+	--card-foreground: #242424;
+}
+
+html[data-prime-theme="spring"] {
+	--bg-base: #f3fae8;
+	--foreground: #231b4b;
+	--card: #fff9d6;
+	--card-foreground: #3b3a12;
+	--popover: #fff9d6;
+	--popover-foreground: #3b3a12;
+	--muted: #f3efc4;
+	--muted-foreground: #5a5830;
+}
+
+html[data-prime-theme="earth-day"] {
+	--bg-base: #e6f3f8;
+	--foreground: #231b4b;
+	--card: #f1f7ec;
+	--card-foreground: #1f3a2a;
+	--popover: #f1f7ec;
+	--popover-foreground: #1f3a2a;
+	--muted: #e4eedc;
+	--muted-foreground: #3d5a48;
+}
+
+html[data-prime-theme="summer-solstice"] {
+	--bg-base: #fff4d6;
+	--foreground: #231b4b;
+	--card: #ffffff;
+	--card-foreground: #3a2a00;
+}
+
+html[data-prime-theme="fourth-of-july"] {
+	--bg-base: #0c1633;
+	--foreground: #ffffff;
+	--card: #ffffff;
+	--card-foreground: #14204a;
+}
+
+html[data-prime-theme="late-summer"] {
+	--bg-base: #fff0dc;
+	--foreground: #231b4b;
+	--card: #fffaf0;
+	--card-foreground: #4a2c1a;
+	--popover: #fffaf0;
+	--popover-foreground: #4a2c1a;
+	--muted: #f6ead8;
+	--muted-foreground: #6a4630;
+}
+
+html[data-prime-theme="halloween"] {
+	--bg-base: #150b22;
+	--foreground: #ffffff;
+	--card: #231535;
+	--card-foreground: #f1e9fa;
+	--popover: #231535;
+	--popover-foreground: #f1e9fa;
+	--muted: #2c1b42;
+	--muted-foreground: #cbb8de;
+	--border: rgba(255, 255, 255, 0.22);
+	--input: rgba(255, 255, 255, 0.22);
+}
+
+html[data-prime-theme="thanksgiving"] {
+	--bg-base: #f3e3cc;
+	--foreground: #231b4b;
+	--card: #fff7ea;
+	--card-foreground: #3e2412;
+	--popover: #fff7ea;
+	--popover-foreground: #3e2412;
+	--muted: #f0e4d0;
+	--muted-foreground: #6a4630;
+}
+
+html[data-prime-theme="winter"] {
+	--bg-base: #e9f2f7;
+	--foreground: #231b4b;
+	--card: #ffffff;
+	--card-foreground: #a61e2a;
+}
+
 body {
 	margin: 0;
 	color: var(--foreground);

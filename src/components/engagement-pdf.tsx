@@ -200,10 +200,10 @@ function OpensChart({ report }: { report: EngagementReport }) {
 				height={165}
 			>
 				<Line
-					x1={chart.pad}
-					y1={chart.height - chart.pad}
-					x2={chart.width - chart.pad}
-					y2={chart.height - chart.pad}
+					x1={chart.padding.left}
+					y1={chart.height - chart.padding.bottom}
+					x2={chart.width - chart.padding.right}
+					y2={chart.height - chart.padding.bottom}
 					stroke={LINE}
 					strokeWidth={1}
 				/>

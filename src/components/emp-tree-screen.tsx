@@ -3,6 +3,11 @@ import { useMemo, useState } from "react";
 import { AppShell } from "#/components/app-shell";
 import { Card } from "#/components/ui/card";
 import { Input } from "#/components/ui/input";
+import {
+	LoadingRegion,
+	Skeleton,
+	SkeletonText,
+} from "#/components/ui/skeleton";
 import type { HierarchyPerson } from "#/lib/hierarchy";
 import { cn } from "#/lib/utils";
 import { getEmployeeHierarchy } from "#/server/functions";
@@ -92,9 +97,7 @@ function PersonBranch({
 						: person.isBlLeader
 							? "BL Leader because reports-to is the CEO. No manager or supervisor above that."
 							: `Manager: ${person.managerName ?? "—"} · Supervisor: ${person.supervisorName ?? "—"}`}
-					{person.reportsToName
-						? ` · Reports to: ${person.reportsToName}`
-						: ""}
+					{person.reportsToName ? ` · Reports to: ${person.reportsToName}` : ""}
 				</p>
 			</summary>
 			{hasChildren ? (
@@ -146,7 +149,8 @@ export function EmpTreeScreen() {
 						is Kurt, the role stays CEO and is not also manager or supervisor.
 					</p>
 					<p>
-						Matched CEO email: {hierarchy.data?.ceoEmail ?? "kbergman@primeeng.com"}
+						Matched CEO email:{" "}
+						{hierarchy.data?.ceoEmail ?? "kbergman@primeeng.com"}
 						{hierarchy.data
 							? ` · ${hierarchy.data.counts.people} active employees · ${hierarchy.data.counts.blLeaders} BL Leaders · ${hierarchy.data.counts.inTree} in Kurt’s tree`
 							: ""}
@@ -161,9 +165,18 @@ export function EmpTreeScreen() {
 				</Card>
 				<Card className="min-h-0 flex-1 overflow-auto p-3 shadow-sm">
 					{hierarchy.isPending ? (
-						<p className="p-2 text-sm text-muted-foreground">
-							Loading employees…
-						</p>
+						<LoadingRegion label="Loading employees" className="space-y-3 p-2">
+							{["a", "b", "c", "d", "e", "f"].map((key, index) => (
+								<div
+									key={key}
+									className="flex items-center gap-3"
+									style={{ paddingLeft: `${(index % 3) * 1.25}rem` }}
+								>
+									<Skeleton className="size-8 rounded-full" />
+									<SkeletonText className="flex-1" lines={2} />
+								</div>
+							))}
+						</LoadingRegion>
 					) : hierarchy.isError ? (
 						<p className="p-2 text-sm text-destructive">
 							{hierarchy.error instanceof Error

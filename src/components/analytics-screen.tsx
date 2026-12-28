@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "#/components/app-shell";
 import { Button } from "#/components/ui/button";
 import {
@@ -12,6 +12,11 @@ import {
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import {
+	LoadingRegion,
+	Skeleton,
+	SkeletonCard,
+} from "#/components/ui/skeleton";
+import {
 	Table,
 	TableBody,
 	TableCell,
@@ -19,9 +24,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { formatTimestamp } from "#/lib/dates";
+import { formatDate, formatMonthDay, formatTimestamp } from "#/lib/dates";
 import {
 	chartGeometry,
+	chartTickIndexes,
 	dailySeries,
 	downloadBlob,
 	type EngagementReport,
@@ -96,7 +102,7 @@ function TemplateFilterCard({
 						Recipients
 					</dt>
 					<dd className="mt-0.5 text-lg font-semibold tabular-nums">
-						{pending ? "…" : recipients}
+						{pending ? <Skeleton className="h-6 w-10" /> : recipients}
 					</dd>
 				</div>
 				<div>
@@ -104,7 +110,7 @@ function TemplateFilterCard({
 						Open rate
 					</dt>
 					<dd className="mt-0.5 text-lg font-semibold tabular-nums">
-						{pending ? "…" : percent(openRate)}
+						{pending ? <Skeleton className="h-6 w-12" /> : percent(openRate)}
 					</dd>
 				</div>
 				<div>
@@ -112,12 +118,22 @@ function TemplateFilterCard({
 						Opens
 					</dt>
 					<dd className="mt-0.5 text-lg font-semibold tabular-nums">
-						{pending ? "…" : opens}
+						{pending ? <Skeleton className="h-6 w-10" /> : opens}
 					</dd>
 				</div>
 			</dl>
 		</button>
 	);
+}
+
+function axisDateLabel(iso: string, from: string, to: string) {
+	return from.slice(0, 4) === to.slice(0, 4)
+		? formatMonthDay(iso)
+		: formatDate(iso);
+}
+
+function openCountLabel(opens: number) {
+	return `${opens} open${opens === 1 ? "" : "s"}`;
 }
 
 function EngagementChart({
@@ -129,41 +145,200 @@ function EngagementChart({
 	to: string;
 	daily: Array<{ date: string; opens: number }>;
 }) {
-	const chart = chartGeometry(dailySeries(from, to, daily));
+	const wrapRef = useRef<HTMLDivElement>(null);
+	const [width, setWidth] = useState(720);
+	useEffect(() => {
+		const node = wrapRef.current;
+		if (!node) return;
+		const update = () => setWidth(Math.max(320, Math.round(node.clientWidth)));
+		update();
+		const observer = new ResizeObserver(update);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
+	const chart = chartGeometry(dailySeries(from, to, daily), width, 260, {
+		top: 18,
+		right: 18,
+		bottom: 46,
+		left: 52,
+	});
+	const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+	const hover = hoverIndex == null ? null : (chart.points[hoverIndex] ?? null);
+	const xTicks = chartTickIndexes(chart.points.length);
+	const plotBottom = chart.height - chart.padding.bottom;
+	const plotRight = chart.width - chart.padding.right;
+
+	function nearestIndex(clientX: number, svg: SVGSVGElement) {
+		if (chart.points.length === 0) return null;
+		const rect = svg.getBoundingClientRect();
+		const x = ((clientX - rect.left) / rect.width) * chart.width;
+		let best = 0;
+		for (let index = 1; index < chart.points.length; index += 1) {
+			if (
+				Math.abs(chart.points[index].x - x) < Math.abs(chart.points[best].x - x)
+			) {
+				best = index;
+			}
+		}
+		return best;
+	}
+
 	return (
-		<svg
-			viewBox={`0 0 ${chart.width} ${chart.height}`}
-			className="h-56 w-full"
-			role="img"
-			aria-label="Opens by day"
-		>
-			<line
-				x1={chart.pad}
-				y1={chart.height - chart.pad}
-				x2={chart.width - chart.pad}
-				y2={chart.height - chart.pad}
-				stroke="var(--border)"
-			/>
-			{chart.points.length > 0 ? (
-				<path
-					d={chart.d}
-					fill="none"
-					stroke="var(--brand-indigo)"
-					strokeWidth="2"
+		<div ref={wrapRef} className="relative">
+			<svg
+				viewBox={`0 0 ${chart.width} ${chart.height}`}
+				className="h-[260px] w-full touch-none"
+				role="img"
+				aria-label="Opens by day"
+				onMouseMove={(event) =>
+					setHoverIndex(nearestIndex(event.clientX, event.currentTarget))
+				}
+				onMouseLeave={() => setHoverIndex(null)}
+			>
+				{chart.yTicks.map((tick) => {
+					const y = chart.yOf(tick);
+					return (
+						<g key={tick}>
+							<line
+								x1={chart.padding.left}
+								y1={y}
+								x2={plotRight}
+								y2={y}
+								stroke="var(--border)"
+							/>
+							<text
+								x={chart.padding.left - 8}
+								y={y + 4}
+								textAnchor="end"
+								fill="var(--muted-foreground)"
+								fontSize="11"
+							>
+								{tick}
+							</text>
+						</g>
+					);
+				})}
+				<line
+					x1={chart.padding.left}
+					y1={chart.padding.top}
+					x2={chart.padding.left}
+					y2={plotBottom}
+					stroke="var(--border)"
 				/>
-			) : null}
-			{chart.points
-				.filter((point) => point.opens > 0)
-				.map((point) => (
-					<circle
-						key={point.date}
-						cx={point.x}
-						cy={point.y}
-						r={4}
-						fill="var(--brand-indigo)"
+				<line
+					x1={chart.padding.left}
+					y1={plotBottom}
+					x2={plotRight}
+					y2={plotBottom}
+					stroke="var(--border)"
+				/>
+				<text
+					x={14}
+					y={chart.height / 2}
+					textAnchor="middle"
+					fill="var(--muted-foreground)"
+					fontSize="11"
+					transform={`rotate(-90 14 ${chart.height / 2})`}
+				>
+					Opens
+				</text>
+				{xTicks.map((index) => {
+					const point = chart.points[index];
+					if (!point) return null;
+					return (
+						<g key={point.date}>
+							<line
+								x1={point.x}
+								y1={plotBottom}
+								x2={point.x}
+								y2={plotBottom + 4}
+								stroke="var(--border)"
+							/>
+							<text
+								x={point.x}
+								y={plotBottom + 18}
+								textAnchor="middle"
+								fill="var(--muted-foreground)"
+								fontSize="11"
+							>
+								{axisDateLabel(point.date, from, to)}
+							</text>
+						</g>
+					);
+				})}
+				<text
+					x={(chart.padding.left + plotRight) / 2}
+					y={chart.height - 8}
+					textAnchor="middle"
+					fill="var(--muted-foreground)"
+					fontSize="11"
+				>
+					Date
+				</text>
+				{chart.points.length > 0 ? (
+					<path
+						d={chart.d}
+						fill="none"
+						stroke="var(--brand-indigo)"
+						strokeWidth="2"
 					/>
-				))}
-		</svg>
+				) : null}
+				{chart.points
+					.filter((point) => point.opens > 0)
+					.map((point) => (
+						<circle
+							key={point.date}
+							cx={point.x}
+							cy={point.y}
+							r={4}
+							fill="var(--brand-indigo)"
+						/>
+					))}
+				{hover ? (
+					<g>
+						<line
+							x1={hover.x}
+							y1={chart.padding.top}
+							x2={hover.x}
+							y2={plotBottom}
+							stroke="var(--brand-indigo-light)"
+							strokeDasharray="3 3"
+						/>
+						<circle
+							cx={hover.x}
+							cy={hover.y}
+							r={6}
+							fill="var(--card)"
+							stroke="var(--brand-indigo)"
+							strokeWidth="2"
+						/>
+					</g>
+				) : null}
+			</svg>
+			{hover ? (
+				<div
+					className="pointer-events-none absolute z-10 min-w-28 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs shadow-sm"
+					style={{
+						left: `${(hover.x / chart.width) * 100}%`,
+						top: `${(hover.y / chart.height) * 100}%`,
+						transform:
+							hover.x > chart.width * 0.72
+								? "translate(calc(-100% - 10px), calc(-100% - 10px))"
+								: "translate(10px, calc(-100% - 10px))",
+					}}
+				>
+					<p className="font-semibold text-foreground">
+						{formatDate(hover.date)}
+					</p>
+					<p className="text-muted-foreground">{openCountLabel(hover.opens)}</p>
+				</div>
+			) : null}
+			<p className="sr-only" aria-live="polite">
+				{hover
+					? `${formatDate(hover.date)}: ${openCountLabel(hover.opens)}`
+					: "Hover a day to read opens."}
+			</p>
+		</div>
 	);
 }
 
@@ -365,44 +540,66 @@ export function AnalyticsScreen() {
 						aria-labelledby="engagement-tab-overview"
 						className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto"
 					>
-						<div className="grid shrink-0 gap-3 sm:grid-cols-3">
-							{stats.map((stat) => (
-								<Card key={stat.label} className="shadow-sm">
-									<CardHeader className="space-y-1 p-4">
-										<CardDescription className="text-xs font-semibold uppercase tracking-wide">
-											{stat.label}
-										</CardDescription>
-										<CardTitle className="text-2xl font-semibold">
-											{analytics.isPending ? "…" : stat.value}
-										</CardTitle>
+						{analytics.isPending ? (
+							<LoadingRegion
+								label="Loading engagement"
+								className="flex min-h-0 flex-1 flex-col gap-4"
+							>
+								<div className="grid shrink-0 gap-3 sm:grid-cols-3">
+									{stats.map((stat) => (
+										<SkeletonCard key={stat.label}>
+											<Skeleton className="h-3 w-20" />
+											<Skeleton className="mt-3 h-8 w-16" />
+										</SkeletonCard>
+									))}
+								</div>
+								<SkeletonCard>
+									<Skeleton className="h-4 w-16" />
+									<Skeleton className="mt-4 h-[260px] w-full rounded-lg" />
+								</SkeletonCard>
+							</LoadingRegion>
+						) : (
+							<>
+								<div className="grid shrink-0 gap-3 sm:grid-cols-3">
+									{stats.map((stat) => (
+										<Card key={stat.label} className="shadow-sm">
+											<CardHeader className="space-y-1 p-4">
+												<CardDescription className="text-xs font-semibold uppercase tracking-wide">
+													{stat.label}
+												</CardDescription>
+												<CardTitle className="text-2xl font-semibold">
+													{stat.value}
+												</CardTitle>
+											</CardHeader>
+										</Card>
+									))}
+								</div>
+								<Card className="shadow-sm">
+									<CardHeader className="flex-row items-center justify-between gap-3 space-y-0 p-4 pb-2">
+										<CardTitle className="text-base">Opens</CardTitle>
+										<p className="flex gap-4 text-xs text-muted-foreground">
+											<span>
+												<span className="mr-1 inline-block size-2 rounded-full bg-[var(--brand-indigo)]" />
+												Opens
+											</span>
+										</p>
 									</CardHeader>
+									<CardContent className="p-4 pt-0">
+										{report && report.totalOpens === 0 ? (
+											<p className="py-8 text-sm text-muted-foreground">
+												No opens for messages queued in this range.
+											</p>
+										) : (
+											<EngagementChart
+												from={applied.from}
+												to={applied.to}
+												daily={report?.daily ?? []}
+											/>
+										)}
+									</CardContent>
 								</Card>
-							))}
-						</div>
-						<Card className="shadow-sm">
-							<CardHeader className="flex-row items-center justify-between gap-3 space-y-0 p-4 pb-2">
-								<CardTitle className="text-base">Opens</CardTitle>
-								<p className="flex gap-4 text-xs text-muted-foreground">
-									<span>
-										<span className="mr-1 inline-block size-2 rounded-full bg-[var(--brand-indigo)]" />
-										Opens
-									</span>
-								</p>
-							</CardHeader>
-							<CardContent className="p-4 pt-0">
-								{report && report.totalOpens === 0 ? (
-									<p className="py-8 text-sm text-muted-foreground">
-										No opens for messages queued in this range.
-									</p>
-								) : (
-									<EngagementChart
-										from={applied.from}
-										to={applied.to}
-										daily={report?.daily ?? []}
-									/>
-								)}
-							</CardContent>
-						</Card>
+							</>
+						)}
 					</div>
 				) : null}
 				{tab === "recipients" ? (
@@ -432,9 +629,24 @@ export function AnalyticsScreen() {
 										onSelect={() => setTemplate(null)}
 									/>
 									{catalog.isPending ? (
-										<p className="self-center text-sm text-muted-foreground">
-											Loading templates…
-										</p>
+										<LoadingRegion
+											label="Loading template cards"
+											className="flex flex-wrap gap-3"
+										>
+											{["a", "b", "c", "d"].map((key) => (
+												<SkeletonCard
+													key={key}
+													className="min-w-[13.5rem] flex-1"
+												>
+													<Skeleton className="h-4 w-32" />
+													<div className="mt-3 grid grid-cols-3 gap-2">
+														<Skeleton className="h-8 w-full" />
+														<Skeleton className="h-8 w-full" />
+														<Skeleton className="h-8 w-full" />
+													</div>
+												</SkeletonCard>
+											))}
+										</LoadingRegion>
 									) : (
 										templates.map((row) => (
 											<TemplateFilterCard
@@ -463,19 +675,39 @@ export function AnalyticsScreen() {
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{(report?.sends ?? []).map((send) => (
-										<TableRow key={send.id}>
-											<TableCell>
-												<p className="font-medium">{send.recipientName}</p>
-												<p className="text-xs text-muted-foreground">
-													{send.recipientEmail}
-												</p>
-											</TableCell>
-											<TableCell>{send.templateName || "—"}</TableCell>
-											<TableCell>{formatTimestamp(send.queuedAt)}</TableCell>
-											<TableCell>{send.opens}</TableCell>
-										</TableRow>
-									))}
+									{analytics.isPending
+										? ["a", "b", "c", "d", "e"].map((key) => (
+												<TableRow key={key}>
+													<TableCell>
+														<Skeleton className="h-4 w-32" />
+														<Skeleton className="mt-2 h-3 w-40" />
+													</TableCell>
+													<TableCell>
+														<Skeleton className="h-4 w-36" />
+													</TableCell>
+													<TableCell>
+														<Skeleton className="h-4 w-28" />
+													</TableCell>
+													<TableCell>
+														<Skeleton className="h-4 w-8" />
+													</TableCell>
+												</TableRow>
+											))
+										: (report?.sends ?? []).map((send) => (
+												<TableRow key={send.id}>
+													<TableCell>
+														<p className="font-medium">{send.recipientName}</p>
+														<p className="text-xs text-muted-foreground">
+															{send.recipientEmail}
+														</p>
+													</TableCell>
+													<TableCell>{send.templateName || "—"}</TableCell>
+													<TableCell>
+														{formatTimestamp(send.queuedAt)}
+													</TableCell>
+													<TableCell>{send.opens}</TableCell>
+												</TableRow>
+											))}
 									{report && report.sends.length === 0 ? (
 										<TableRow>
 											<TableCell colSpan={4} className="text-muted-foreground">

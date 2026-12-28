@@ -135,19 +135,73 @@ export function dailySeries(
 	return series;
 }
 
+export type ChartPadding = {
+	top: number;
+	right: number;
+	bottom: number;
+	left: number;
+};
+
+function resolvePadding(pad: number | ChartPadding): ChartPadding {
+	if (typeof pad === "number") {
+		return { top: pad, right: pad, bottom: pad, left: pad };
+	}
+	return pad;
+}
+
+export function yAxisScale(dataMax: number) {
+	const peak = Math.max(0, Math.floor(dataMax));
+	if (peak <= 4) {
+		const yMax = Math.max(1, peak);
+		return {
+			yMax,
+			ticks: Array.from({ length: yMax + 1 }, (_, index) => index),
+		};
+	}
+	const rough = peak / 4;
+	const magnitude = 10 ** Math.floor(Math.log10(rough));
+	const residual = rough / magnitude;
+	const nice = residual <= 1 ? 1 : residual <= 2 ? 2 : residual <= 5 ? 5 : 10;
+	const step = Math.max(1, nice * magnitude);
+	const yMax = Math.ceil(peak / step) * step;
+	const ticks: number[] = [];
+	for (let value = 0; value <= yMax; value += step) ticks.push(value);
+	return { yMax, ticks };
+}
+
+export function chartTickIndexes(length: number, maxTicks = 6) {
+	if (length <= 0) return [];
+	if (length === 1) return [0];
+	if (length <= maxTicks) {
+		return Array.from({ length }, (_, index) => index);
+	}
+	const indexes = new Set<number>([0, length - 1]);
+	for (let tick = 1; tick < maxTicks - 1; tick += 1) {
+		indexes.add(Math.round((tick * (length - 1)) / (maxTicks - 1)));
+	}
+	return [...indexes].sort((a, b) => a - b);
+}
+
 export function chartGeometry(
 	series: EngagementDaily[],
 	width = 720,
 	height = 220,
-	pad = 28,
+	pad: number | ChartPadding = 28,
 ) {
-	const max = Math.max(1, ...series.map((point) => point.opens));
-	const step = series.length > 1 ? (width - pad * 2) / (series.length - 1) : 0;
+	const padding = resolvePadding(pad);
+	const max = Math.max(0, ...series.map((point) => point.opens));
+	const { yMax, ticks: yTicks } = yAxisScale(max);
+	const plotWidth = width - padding.left - padding.right;
+	const plotHeight = height - padding.top - padding.bottom;
+	const step = series.length > 1 ? plotWidth / (series.length - 1) : 0;
 	const yOf = (value: number) =>
-		height - pad - (value / max) * (height - pad * 2);
+		padding.top + plotHeight - (value / yMax) * plotHeight;
 	const points = series.map((point, index) => ({
 		...point,
-		x: series.length === 1 ? width / 2 : pad + index * step,
+		x:
+			series.length === 1
+				? padding.left + plotWidth / 2
+				: padding.left + index * step,
 		y: yOf(point.opens),
 	}));
 	const d = points
@@ -156,7 +210,18 @@ export function chartGeometry(
 				`${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`,
 		)
 		.join(" ");
-	return { width, height, pad, max, points, d };
+	return {
+		width,
+		height,
+		pad: padding.left,
+		padding,
+		max,
+		yMax,
+		yTicks,
+		points,
+		d,
+		yOf,
+	};
 }
 
 export function tablePages<T>(rows: T[], size = TABLE_ROWS_PER_PAGE) {

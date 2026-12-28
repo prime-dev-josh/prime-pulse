@@ -29,6 +29,14 @@ import {
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
+import {
+	LoadingRegion,
+	Skeleton,
+	SkeletonButton,
+	SkeletonCard,
+	SkeletonInput,
+	SkeletonText,
+} from "#/components/ui/skeleton";
 import { Textarea } from "#/components/ui/textarea";
 import {
 	defaultSendUntil,
@@ -611,6 +619,13 @@ export function TemplatesScreen() {
 		placeholderData: keepPreviousData,
 		retry: false,
 	});
+	const previewPending =
+		(form.kind === "ceo_anniversary" && ceoMarks.isLoading) ||
+		(form.kind === "ceo_bll_birthday" && ceoBlLeaderMarks.isLoading) ||
+		(form.kind === "location_monthly" && locationMarks.isLoading) ||
+		(form.kind === "bll_monthly" && bllPreview.isLoading) ||
+		(form.kind === "manager_monthly" && managerPreview.isLoading) ||
+		(form.kind === "new_hire_weekly" && newHireMarks.isLoading);
 	const preview = useMemo(() => {
 		const sample = previewPlaceholders(
 			form.kind,
@@ -1073,9 +1088,36 @@ export function TemplatesScreen() {
 						</div>
 						<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
 							{templates.isPending ? (
-								<p className="text-sm text-muted-foreground">
-									Loading templates…
-								</p>
+								<LoadingRegion
+									label="Loading templates"
+									className="flex min-h-0 flex-1 flex-col gap-3"
+								>
+									{["one", "two"].map((key) => (
+										<SkeletonCard
+											key={key}
+											className="flex h-[33%] min-h-min shrink-0 items-stretch overflow-hidden p-0"
+										>
+											<div className="flex min-w-0 flex-1 flex-col p-4">
+												<div className="flex items-center gap-2">
+													<Skeleton className="h-6 w-56" />
+													<Skeleton className="h-5 w-16 rounded-full" />
+												</div>
+												<Skeleton className="mt-2 h-4 w-2/3" />
+												<SkeletonText className="mt-3" lines={2} />
+												<Skeleton className="mt-3 h-4 w-40" />
+												<div className="mt-auto flex items-center justify-between gap-3 pt-4">
+													<Skeleton className="h-3 w-36" />
+													<SkeletonButton className="w-16" />
+												</div>
+											</div>
+											<div className="flex w-28 shrink-0 flex-col gap-2 border-l border-border p-3">
+												<Skeleton className="mx-auto h-3 w-14" />
+												<Skeleton className="mt-auto h-16 w-full rounded-lg" />
+												<Skeleton className="h-16 w-full rounded-lg" />
+											</div>
+										</SkeletonCard>
+									))}
+								</LoadingRegion>
 							) : null}
 							{templates.isError ? (
 								<div className="space-y-3">
@@ -1403,48 +1445,61 @@ export function TemplatesScreen() {
 									</p>
 								</div>
 							</div>
-							<EmailPreviewFrame
-								subject={preview.subject}
-								body={preview.body}
-								media={form.emailMedia}
-								kind={form.kind}
-								to={preview.to}
-								toControl={
-									form.kind === "bll_monthly" &&
-									(bllPreview.data?.leaders.length ?? 0) > 0 ? (
-										<PreviewToSelect
-											label="Preview BL Leader"
-											people={bllPreview.data?.leaders ?? []}
-											value={bllPreview.data?.selectedOid ?? leaderOid}
-											onChange={setLeaderOid}
-										/>
-									) : form.kind === "manager_monthly" &&
-										(managerPreview.data?.managers.length ?? 0) > 0 ? (
-										<PreviewToSelect
-											label="Preview manager"
-											people={managerPreview.data?.managers ?? []}
-											value={managerPreview.data?.selectedOid ?? managerOid}
-											onChange={setManagerOid}
-										/>
-									) : undefined
-								}
-								cc={preview.cc}
-								hint={
-									form.kind === "ceo_anniversary"
-										? "Everyone marking a chosen milestone in the coming month. Nothing is sent."
-										: form.kind === "ceo_bll_birthday"
-											? "Business line leaders with a birthday in the coming month. Nothing is sent."
-											: form.kind === "bll_monthly"
-												? "Preview for the selected BL Leader. Nothing is sent."
-												: form.kind === "manager_monthly"
-													? "Preview for the selected manager. Nothing is sent."
-													: form.kind === "location_monthly"
-														? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
-														: form.kind === "new_hire_weekly"
-															? "Everyone hired in the seven days ending on the next send day. Nothing is sent."
-															: "Sample wording. Nothing is sent."
-								}
-							/>
+							{previewPending ? (
+								<LoadingRegion
+									label="Loading email preview"
+									className="flex min-h-0 flex-col gap-3 p-5"
+								>
+									<SkeletonInput />
+									<SkeletonCard className="min-h-72 flex-1">
+										<Skeleton className="h-5 w-2/3" />
+										<SkeletonText className="mt-4" lines={6} />
+									</SkeletonCard>
+								</LoadingRegion>
+							) : (
+								<EmailPreviewFrame
+									subject={preview.subject}
+									body={preview.body}
+									media={form.emailMedia}
+									kind={form.kind}
+									to={preview.to}
+									toControl={
+										form.kind === "bll_monthly" &&
+										(bllPreview.data?.leaders.length ?? 0) > 0 ? (
+											<PreviewToSelect
+												label="Preview BL Leader"
+												people={bllPreview.data?.leaders ?? []}
+												value={bllPreview.data?.selectedOid ?? leaderOid}
+												onChange={setLeaderOid}
+											/>
+										) : form.kind === "manager_monthly" &&
+											(managerPreview.data?.managers.length ?? 0) > 0 ? (
+											<PreviewToSelect
+												label="Preview manager"
+												people={managerPreview.data?.managers ?? []}
+												value={managerPreview.data?.selectedOid ?? managerOid}
+												onChange={setManagerOid}
+											/>
+										) : undefined
+									}
+									cc={preview.cc}
+									hint={
+										form.kind === "ceo_anniversary"
+											? "Everyone marking a chosen milestone in the coming month. Nothing is sent."
+											: form.kind === "ceo_bll_birthday"
+												? "Business line leaders with a birthday in the coming month. Nothing is sent."
+												: form.kind === "bll_monthly"
+													? "Preview for the selected BL Leader. Nothing is sent."
+													: form.kind === "manager_monthly"
+														? "Preview for the selected manager. Nothing is sent."
+														: form.kind === "location_monthly"
+															? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
+															: form.kind === "new_hire_weekly"
+																? "Everyone hired in the seven days ending on the next send day. Nothing is sent."
+																: "Sample wording. Nothing is sent."
+									}
+								/>
+							)}
 						</div>
 						<div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border bg-card px-5 py-4">
 							<div className="flex flex-wrap justify-end gap-2">
@@ -1524,6 +1579,17 @@ export function TemplatesScreen() {
 								</dd>
 							</div>
 							{testDraft.kind === "employee_day_of" &&
+							employeeOptions.isLoading ? (
+								<div className="space-y-1">
+									<dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+										Hierarchy
+									</dt>
+									<dd>
+										<SkeletonInput />
+									</dd>
+								</div>
+							) : null}
+							{testDraft.kind === "employee_day_of" &&
 							(employeeOptions.data?.length ?? 0) > 0 ? (
 								<div className="space-y-1">
 									<dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1589,9 +1655,12 @@ export function TemplatesScreen() {
 											)}
 										</p>
 									) : isEmailAddress(testDraft.to.trim()) ? (
-										<p className="text-sm text-muted-foreground">
-											Preparing the body…
-										</p>
+										<LoadingRegion label="Preparing the test email">
+											<SkeletonCard className="h-72">
+												<Skeleton className="h-5 w-1/2" />
+												<SkeletonText className="mt-4" lines={5} />
+											</SkeletonCard>
+										</LoadingRegion>
 									) : (
 										<p className="text-sm text-muted-foreground">
 											Enter an email to build the body.

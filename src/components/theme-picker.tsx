@@ -1,6 +1,5 @@
 import {
 	Button,
-	makeStyles,
 	Menu,
 	MenuGroup,
 	MenuGroupHeader,
@@ -8,10 +7,12 @@ import {
 	MenuList,
 	MenuPopover,
 	MenuTrigger,
+	makeStyles,
 	tokens,
 } from "@fluentui/react-components";
 import { Color24Regular } from "@fluentui/react-icons";
-import { findTheme, PRIME_THEMES } from "#/theme/primeThemes";
+import { useMemo } from "react";
+import { findTheme, themesFor } from "#/theme/primeThemes";
 import { useTheme } from "#/theme/useTheme";
 
 const useStyles = makeStyles({
@@ -70,6 +71,7 @@ const useStyles = makeStyles({
 export function ThemePicker() {
 	const styles = useStyles();
 	const { theme, setTheme } = useTheme();
+	const options = useMemo(() => themesFor(), []);
 
 	return (
 		<Menu
@@ -92,7 +94,7 @@ export function ThemePicker() {
 				<MenuList>
 					<MenuGroup>
 						<MenuGroupHeader>Theme</MenuGroupHeader>
-						{PRIME_THEMES.map((option) => (
+						{options.map((option) => (
 							<MenuItemRadio key={option.id} name="theme" value={option.id}>
 								<span className={styles.option}>
 									<span

@@ -22,6 +22,13 @@ import {
 	DialogTitle,
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
+import {
+	LoadingRegion,
+	MONTH_SLOTS,
+	Skeleton,
+	SkeletonCard,
+	WEEKDAY_SLOTS,
+} from "#/components/ui/skeleton";
 import { UpcomingCalendar } from "#/components/upcoming-calendar";
 import { formatDate, formatSendAt } from "#/lib/dates";
 import { todayIso } from "#/lib/schedule";
@@ -247,9 +254,42 @@ export function CalendarScreen({ initialDate }: { initialDate?: string }) {
 					</Button>
 				</div>
 				{upcoming.isPending ? (
-					<p className="p-6 text-sm text-muted-foreground">
-						Building the calendar from ADP and your templates…
-					</p>
+					<LoadingRegion
+						label="Loading calendar notes"
+						className="flex min-h-0 flex-1 flex-col overflow-hidden"
+					>
+						<div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
+							<Skeleton className="size-9 rounded-md" />
+							<Skeleton className="h-4 w-36" />
+							<Skeleton className="size-9 rounded-md" />
+							<div className="ml-auto flex gap-2">
+								<Skeleton className="h-7 w-20 rounded-full" />
+								<Skeleton className="h-7 w-24 rounded-full" />
+								<Skeleton className="h-7 w-20 rounded-full" />
+							</div>
+						</div>
+						<div className="min-h-0 flex-[1.3] overflow-hidden p-3">
+							<div className="grid h-full min-h-[28rem] grid-cols-7 grid-rows-[auto_repeat(6,minmax(0,1fr))] gap-1">
+								{WEEKDAY_SLOTS.map((slot) => (
+									<Skeleton key={slot} className="h-4 w-8" />
+								))}
+								{MONTH_SLOTS.map((slot) => (
+									<Skeleton key={slot} className="min-h-12 rounded-lg" />
+								))}
+							</div>
+						</div>
+						<div className="space-y-2 border-t border-border p-4">
+							{["a", "b", "c"].map((key) => (
+								<SkeletonCard key={key} className="p-3">
+									<div className="flex items-center gap-3">
+										<Skeleton className="h-4 w-40" />
+										<Skeleton className="h-4 w-32" />
+										<Skeleton className="ml-auto h-8 w-16" />
+									</div>
+								</SkeletonCard>
+							))}
+						</div>
+					</LoadingRegion>
 				) : null}
 				{upcoming.isError ? (
 					<div className="space-y-3 p-6">
