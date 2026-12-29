@@ -82,8 +82,6 @@ import {
 	isFixedRecipientKind,
 	isMonthlyKind,
 	MILESTONE_BADGE,
-	NEW_HIRE_DEFAULT_CC,
-	NEW_HIRE_DEFAULT_TO,
 	TEMPLATE_KIND_COPY,
 } from "#/lib/types";
 import { cn } from "#/lib/utils";
@@ -231,9 +229,8 @@ function emptyForm(kind: TemplateKind = "employee_day_of"): FormState {
 		daysBeforeMonthStart: 14,
 		sendWeekday: DEFAULT_SEND_WEEKDAY,
 		anniversaryYearsText: DEFAULT_ANNIVERSARY_YEARS.join(", "),
-		toText: kind === "new_hire_weekly" ? NEW_HIRE_DEFAULT_TO.join("\n") : "",
-		recipientText:
-			kind === "new_hire_weekly" ? NEW_HIRE_DEFAULT_CC.join("\n") : "",
+		toText: "",
+		recipientText: "",
 		sendAt: DEFAULT_SEND_AT,
 		sendUntil: defaultSendUntil(DEFAULT_SEND_AT),
 		emailSubject: defaultSubject(kind),

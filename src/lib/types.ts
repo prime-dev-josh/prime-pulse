@@ -202,15 +202,6 @@ export function milestoneTypeForTemplate(template: {
 	return template.milestoneTypes === "birthday" ? "birthday" : "anniversary";
 }
 
-export const NEW_HIRE_DEFAULT_TO = [
-	"kbergman@primeeng.com",
-	"jcopp@primeeng.com",
-];
-export const NEW_HIRE_DEFAULT_CC = [
-	"mqualls@primeeng.com",
-	"saul.bilancieri@primeeng.com",
-];
-
 export const FIXED_TEMPLATES: Array<{
 	kind: TemplateKind;
 	milestoneTypes: MilestoneType;
@@ -299,8 +290,8 @@ export const FIXED_TEMPLATES: Array<{
 		defaultSubject: "New hires for the week of {{weekOf}}",
 		defaultBody:
 			"Hi,\n\nThese teammates joined Prime AE from {{startDate}} through {{endDate}}:\n\n{{employeeList}}",
-		defaultToEmails: NEW_HIRE_DEFAULT_TO,
-		defaultCcEmails: NEW_HIRE_DEFAULT_CC,
+		defaultToEmails: [],
+		defaultCcEmails: [],
 	},
 ];
 

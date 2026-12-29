@@ -38,8 +38,6 @@ import {
 	DEFAULT_SEND_AT,
 	FIXED_TEMPLATES,
 	milestoneTypeForTemplate,
-	NEW_HIRE_DEFAULT_CC,
-	NEW_HIRE_DEFAULT_TO,
 } from "#/lib/types";
 import {
 	applySendSkips,
@@ -916,20 +914,20 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 		request.input(
 			"toEmails",
 			sql.NVarChar(sql.MAX),
-			JSON.stringify(NEW_HIRE_DEFAULT_TO),
+			JSON.stringify([]),
 		);
 		request.input(
 			"ccEmails",
 			sql.NVarChar(sql.MAX),
-			JSON.stringify(NEW_HIRE_DEFAULT_CC),
+			JSON.stringify([]),
 		);
 		await request.query(`
 			UPDATE [primepulse].[EmailTemplate]
 			SET toEmails = @toEmails, ccEmails = @ccEmails
 			WHERE id = @id
 		`);
-		row.toEmails = JSON.stringify(NEW_HIRE_DEFAULT_TO);
-		row.ccEmails = JSON.stringify(NEW_HIRE_DEFAULT_CC);
+		row.toEmails = JSON.stringify([]);
+		row.ccEmails = JSON.stringify([]);
 	}
 
 	for (const slot of missing) {
