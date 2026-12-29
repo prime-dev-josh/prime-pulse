@@ -13,10 +13,7 @@ import {
 	listManagerDigestRecipients,
 	roleEmails,
 } from "#/lib/hierarchy";
-import {
-	type EmailAttachment,
-	locationCsvAttachment,
-} from "#/lib/location-csv";
+import { locationCsvAttachment } from "#/lib/location-csv";
 import {
 	DEFAULT_CEO_EMAIL,
 	isEmailAddress,
@@ -44,6 +41,7 @@ import {
 } from "#/lib/schedule";
 import type { EmailTemplate, EmployeeRow, MilestoneType } from "#/lib/types";
 import { milestoneTypeForTemplate } from "#/lib/types";
+import type { ServiceBusAttachment } from "#/server/serviceBus";
 
 const COMPANY_ZONE = "America/New_York";
 
@@ -59,7 +57,7 @@ export type OutboundEmail = {
 	Body: string;
 	Recipients: string[];
 	CcRecipients: string[];
-	Attachments?: EmailAttachment[];
+	Attachments?: ServiceBusAttachment[];
 };
 
 export type DueMessage = {

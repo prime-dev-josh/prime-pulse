@@ -1,11 +1,6 @@
 import { stripFormatTags } from "#/lib/email-format";
 import { parseEmployeeList } from "#/lib/email-preview";
-
-export type EmailAttachment = {
-	Name: string;
-	ContentType: string;
-	ContentBytes: string;
-};
+import type { ServiceBusAttachment } from "#/server/serviceBus";
 
 type LocationCsvRow = {
 	state: string;
@@ -95,7 +90,7 @@ function fileSlug(value: string) {
 export function locationCsvAttachment(
 	body: string,
 	month = "",
-): EmailAttachment {
+): ServiceBusAttachment {
 	const slug = fileSlug(month);
 	const name = slug
 		? `location-birthdays-${slug}.csv`
