@@ -80,6 +80,7 @@ import {
 	isAddressListKind,
 	isCeoKind,
 	isFixedRecipientKind,
+	isLocationKind,
 	isMonthlyKind,
 	MILESTONE_BADGE,
 	TEMPLATE_KIND_COPY,
@@ -119,6 +120,8 @@ type TestDraft = {
 	subject: string;
 	body: string;
 	emailMedia: BodyMedia[];
+	milestoneTypes: MilestoneType;
+	daysBeforeMonthStart: number;
 };
 
 function testPayload(draft: TestDraft) {
@@ -131,6 +134,8 @@ function testPayload(draft: TestDraft) {
 		subject: draft.subject,
 		body: draft.body,
 		emailMedia: draft.emailMedia,
+		milestoneTypes: draft.milestoneTypes,
+		daysBeforeMonthStart: draft.daysBeforeMonthStart,
 	};
 }
 
@@ -209,7 +214,7 @@ function defaultBody(kind: TemplateKind) {
 	if (kind === "bll_monthly") {
 		return "Hi {{leaderName}},\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
-	if (kind === "location_monthly") {
+	if (isLocationKind(kind)) {
 		return "Hi,\n\nThese teammates have birthdays or anniversaries in {{month}}:\n\n{{employeeList}}\n\nPlease plan notes and check-ins.";
 	}
 	if (kind === "ceo_bll_birthday") {
@@ -283,7 +288,7 @@ function templateBlurb(kind: TemplateKind, type: MilestoneType) {
 			return "Sent to each business line leader ahead of the month, listing upcoming birthdays.";
 		return "Sent to each business line leader ahead of the month, listing upcoming work anniversaries.";
 	}
-	if (kind === "location_monthly") {
+	if (isLocationKind(kind)) {
 		if (type === "birthday")
 			return "Sent to the addresses you add ahead of the month, listing upcoming birthdays by state.";
 		return "Sent to the addresses you add ahead of the month, listing upcoming work anniversaries by state.";
@@ -318,7 +323,7 @@ function ruleSummary(template: EmailTemplate) {
 	if (isMonthlyKind(template.kind)) {
 		const focus =
 			template.milestoneTypes === "birthday" ? "birthdays" : "anniversaries";
-		if (template.kind === "location_monthly") {
+		if (isLocationKind(template.kind)) {
 			const addresses = template.toEmails.filter(isEmailAddress);
 			const to = addresses.length ? addresses.join(", ") : "addresses you add";
 			return `To ${to}, ${monthLeadCopy(template.daysBeforeMonthStart)}, ${at}, listing ${focus} by state in the coming month.`;
@@ -569,7 +574,7 @@ export function TemplatesScreen() {
 					daysBeforeMonthStart: form.daysBeforeMonthStart,
 				},
 			}),
-		enabled: form.kind === "location_monthly",
+		enabled: isLocationKind(form.kind),
 		retry: false,
 	});
 	const newHireMarks = useQuery({
@@ -619,7 +624,7 @@ export function TemplatesScreen() {
 	const previewPending =
 		(form.kind === "ceo_anniversary" && ceoMarks.isLoading) ||
 		(form.kind === "ceo_bll_birthday" && ceoBlLeaderMarks.isLoading) ||
-		(form.kind === "location_monthly" && locationMarks.isLoading) ||
+		(isLocationKind(form.kind) && locationMarks.isLoading) ||
 		(form.kind === "bll_monthly" && bllPreview.isLoading) ||
 		(form.kind === "manager_monthly" && managerPreview.isLoading) ||
 		(form.kind === "new_hire_weekly" && newHireMarks.isLoading);
@@ -634,7 +639,7 @@ export function TemplatesScreen() {
 				? { ...sample, ...ceoMarks.data }
 				: form.kind === "ceo_bll_birthday" && ceoBlLeaderMarks.data
 					? { ...sample, ...ceoBlLeaderMarks.data }
-					: form.kind === "location_monthly" && locationMarks.data
+					: isLocationKind(form.kind) && locationMarks.data
 						? { ...sample, ...locationMarks.data }
 						: form.kind === "bll_monthly" && bllPreview.data
 							? { ...sample, ...bllPreview.data }
@@ -787,6 +792,8 @@ export function TemplatesScreen() {
 				: `[TEST] ${preview.subject}`,
 			body: preview.body,
 			emailMedia: pruneBodyMedia(form.emailBody, form.emailMedia),
+			milestoneTypes: form.milestoneTypes,
+			daysBeforeMonthStart: form.daysBeforeMonthStart,
 		});
 	}
 
@@ -1489,7 +1496,7 @@ export function TemplatesScreen() {
 													? "Preview for the selected BL Leader. Nothing is sent."
 													: form.kind === "manager_monthly"
 														? "Preview for the selected manager. Nothing is sent."
-														: form.kind === "location_monthly"
+														: isLocationKind(form.kind)
 															? "Everyone that month, grouped by state. REMOT is Remote; unmatched codes are Unknown. Nothing is sent."
 															: form.kind === "new_hire_weekly"
 																? "Everyone hired in the seven days ending on the next send day. Nothing is sent."

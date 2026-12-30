@@ -95,6 +95,8 @@ export const sendTestSchema = z.object({
 	templateId: z.number().int().positive().optional(),
 	subject: z.string().trim().min(1).max(420),
 	body: z.string().trim().min(1).max(20000),
+	milestoneTypes: z.enum(["birthday", "anniversary"]).optional(),
+	daysBeforeMonthStart: z.number().int().min(0).max(28).optional(),
 	emailMedia: z
 		.array(
 			z.object({

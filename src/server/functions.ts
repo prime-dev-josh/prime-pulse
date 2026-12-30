@@ -1,9 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
+import { formatDate } from "#/lib/dates";
 import { renderEmailPreviewHtml } from "#/lib/email-preview";
 import { buildEmployeeHierarchy } from "#/lib/hierarchy";
 import { locationCsvAttachment } from "#/lib/location-csv";
 import { DEFAULT_CEO_EMAIL, resolveCeoEmails } from "#/lib/notify";
+import { locationMonthMarks } from "#/lib/schedule";
 import { resolveTemplateCc } from "#/lib/sendDue";
+import type { MilestoneType, TemplateKind } from "#/lib/types";
+import { templateAttachesCsv } from "#/lib/types";
 import { currentUserEmail } from "#/server/currentUser";
 import {
 	listEmailAnalytics,
@@ -76,12 +80,14 @@ export const getCurrentUser = createServerFn({ method: "GET" }).handler(
 
 async function buildTemplateTestMessage(data: {
 	to: string;
-	kind: Parameters<typeof resolveTemplateCc>[0]["kind"];
+	kind: TemplateKind;
 	ccEmails: string[];
 	personOid?: string;
 	subject: string;
 	body: string;
 	emailMedia: Parameters<typeof renderEmailPreviewHtml>[0]["media"];
+	milestoneTypes?: MilestoneType;
+	daysBeforeMonthStart?: number;
 }) {
 	if (process.env.NODE_ENV === "production") {
 		throw new Error("Test send is only available in local dev");
@@ -111,6 +117,17 @@ async function buildTemplateTestMessage(data: {
 		employees,
 		ceoEmails,
 	);
+	const locationMarks = templateAttachesCsv(data.kind)
+		? locationMonthMarks(
+				employees,
+				data.milestoneTypes === "anniversary" ? "anniversary" : "birthday",
+				formatDate,
+				data.daysBeforeMonthStart ?? 14,
+			)
+		: null;
+	const attachment = locationMarks
+		? locationCsvAttachment(locationMarks.rows, data.kind, locationMarks.month)
+		: null;
 	return {
 		Subject: subject,
 		Body: renderEmailPreviewHtml({
@@ -124,9 +141,7 @@ async function buildTemplateTestMessage(data: {
 		}),
 		Recipients: [to],
 		CcRecipients: cc,
-		...(data.kind === "location_monthly"
-			? { Attachments: [locationCsvAttachment(data.body)] }
-			: {}),
+		...(attachment ? { Attachments: [attachment] } : {}),
 		resolvedFor: person
 			? {
 					displayName: person.displayName,

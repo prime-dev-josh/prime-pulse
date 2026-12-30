@@ -37,6 +37,8 @@ import {
 	DEFAULT_ANNIVERSARY_YEARS,
 	DEFAULT_SEND_AT,
 	FIXED_TEMPLATES,
+	isAddressListKind,
+	isLocationKind,
 	milestoneTypeForTemplate,
 } from "#/lib/types";
 import {
@@ -618,7 +620,7 @@ function asKind(value: unknown): TemplateKind {
 function storedType(kind: TemplateKind, milestoneTypes: MilestoneType) {
 	if (kind === "manager_monthly") return "manager_monthly";
 	if (kind === "bll_monthly") return "bll_monthly";
-	if (kind === "location_monthly") return "location_monthly";
+	if (isLocationKind(kind)) return "location_monthly";
 	if (kind === "ceo_anniversary") return "ceo_anniversary";
 	if (kind === "ceo_bll_birthday") return "ceo_bll_birthday";
 	if (kind === "new_hire_weekly") return "new_hire_weekly";
@@ -630,7 +632,7 @@ function templateRow(row: Record<string, unknown>): EmailTemplate {
 	const storedTo = asEmails(row.toEmails);
 	const storedCc = asEmails(row.ccEmails ?? row.recipientEmails);
 	const unmigratedTo =
-		kind === "location_monthly" &&
+		isLocationKind(kind) &&
 		(row.toEmails == null || String(row.toEmails).trim() === "");
 	return {
 		id: Number(row.id),
@@ -911,16 +913,8 @@ async function seedFixedTemplates(pool: { request: () => any }) {
 		if (to.length || cc.length) continue;
 		const request = pool.request();
 		request.input("id", sql.Int, Number(row.id));
-		request.input(
-			"toEmails",
-			sql.NVarChar(sql.MAX),
-			JSON.stringify([]),
-		);
-		request.input(
-			"ccEmails",
-			sql.NVarChar(sql.MAX),
-			JSON.stringify([]),
-		);
+		request.input("toEmails", sql.NVarChar(sql.MAX), JSON.stringify([]));
+		request.input("ccEmails", sql.NVarChar(sql.MAX), JSON.stringify([]));
 		await request.query(`
 			UPDATE [primepulse].[EmailTemplate]
 			SET toEmails = @toEmails, ccEmails = @ccEmails
@@ -986,7 +980,7 @@ function templateSort(a: EmailTemplate, b: EmailTemplate) {
 		if (template.kind === "bll_monthly") {
 			return template.milestoneTypes === "birthday" ? 4 : 5;
 		}
-		if (template.kind === "location_monthly") {
+		if (isLocationKind(template.kind)) {
 			return template.milestoneTypes === "birthday" ? 6 : 7;
 		}
 		if (template.kind === "ceo_anniversary") return 8;
@@ -1051,11 +1045,7 @@ export async function saveTemplate(input: SaveTemplateInput) {
 	request.input(
 		"toEmails",
 		sql.NVarChar(sql.MAX),
-		JSON.stringify(
-			kind === "location_monthly" || kind === "new_hire_weekly"
-				? input.toEmails
-				: [],
-		),
+		JSON.stringify(isAddressListKind(kind) ? input.toEmails : []),
 	);
 	request.input(
 		"ccEmails",

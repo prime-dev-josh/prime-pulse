@@ -14,6 +14,7 @@
     "format": "biome format",
     "lint": "biome lint",
     "check": "biome check",
+    "test": "vitest run",
     "send-summary": "tsx src/jobs/send-due.ts -- --dry-run",
     "publish-send-due": "tsx src/jobs/send-due.ts -- --publish",
     "send-now-summary": "tsx src/jobs/send-now.ts -- --dry-run",
@@ -64,7 +65,8 @@
     "@vitejs/plugin-react": "^6.0.1",
     "tsx": "^4.20.6",
     "typescript": "^6.0.2",
-    "vite": "^8.0.0"
+    "vite": "^8.0.0",
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

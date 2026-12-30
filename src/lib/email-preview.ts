@@ -8,6 +8,7 @@ import {
 import { formatInlineToEmailHtml, stripFormatTags } from "#/lib/email-format";
 import { PRIME_AE_LOGO_WHITE_SRC } from "#/lib/email-logo";
 import type { TemplateKind } from "#/lib/types";
+import { isLocationKind } from "#/lib/types";
 
 const ORANGE = "#F15D2C";
 const INDIGO = "#243D8A";
@@ -131,7 +132,7 @@ function renderBodyHtml(
 								list.groups,
 								list.title,
 								listPlaceLabel,
-								kind !== "location_monthly",
+								kind == null || !isLocationKind(kind),
 							)
 						: blockTable(formatInlineToEmailHtml(paragraph), gap),
 				);

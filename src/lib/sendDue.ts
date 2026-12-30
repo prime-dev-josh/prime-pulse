@@ -13,7 +13,7 @@ import {
 	listManagerDigestRecipients,
 	roleEmails,
 } from "#/lib/hierarchy";
-import { locationCsvAttachment } from "#/lib/location-csv";
+import { type LocationCsvRow, locationCsvAttachment } from "#/lib/location-csv";
 import {
 	DEFAULT_CEO_EMAIL,
 	isEmailAddress,
@@ -40,7 +40,11 @@ import {
 	yearsOn,
 } from "#/lib/schedule";
 import type { EmailTemplate, EmployeeRow, MilestoneType } from "#/lib/types";
-import { milestoneTypeForTemplate } from "#/lib/types";
+import {
+	isLocationKind,
+	milestoneTypeForTemplate,
+	templateAttachesCsv,
+} from "#/lib/types";
 import type { ServiceBusAttachment } from "#/server/serviceBus";
 
 const COMPANY_ZONE = "America/New_York";
@@ -327,7 +331,7 @@ function collectTemplate(
 		);
 		return;
 	}
-	if (template.kind === "location_monthly") {
+	if (isLocationKind(template.kind)) {
 		const marks = locationMonthMarks(
 			employees,
 			milestoneType,
@@ -336,6 +340,7 @@ function collectTemplate(
 			marksFrom,
 		);
 		const recipients = template.toEmails.filter(isEmailAddress);
+		const { rows, ...values } = marks;
 		pushMessage(
 			plan,
 			sent,
@@ -343,13 +348,15 @@ function collectTemplate(
 				template,
 				null,
 				employees,
-				marks,
+				values,
 				milestoneType,
 				monthly.monthStart,
 				origin,
 				ceoEmails,
 				recipients,
 				"location",
+				false,
+				rows,
 			),
 		);
 		return;
@@ -445,6 +452,7 @@ function messageForCohort(
 	recipients: Array<string | null>,
 	associateOID = person?.associateOID ?? "",
 	omitCc = false,
+	csvRows: LocationCsvRow[] = [],
 ): DueMessage | "empty" | "no-recipient" {
 	if (Number(values.count ?? 0) < 1) return "empty";
 	const to = uniqueEmails(recipients);
@@ -461,6 +469,7 @@ function messageForCohort(
 			milestoneType,
 			milestoneDate: monthStart,
 		},
+		csvRows,
 	);
 }
 
@@ -471,9 +480,13 @@ function compose(
 	ccRecipients: string[],
 	origin: string,
 	skip: SendSkipKey,
+	csvRows: LocationCsvRow[] = [],
 ): DueMessage {
 	const subject = fillPlaceholders(template.emailSubject, values);
 	const body = fillPlaceholders(template.emailBody, values);
+	const attachment = templateAttachesCsv(template.kind)
+		? locationCsvAttachment(csvRows, template.kind, String(values.month ?? ""))
+		: null;
 	const email: OutboundEmail = {
 		Subject: subject,
 		Body: renderEmailPreviewHtml({
@@ -488,13 +501,7 @@ function compose(
 		}),
 		Recipients: recipients,
 		CcRecipients: ccRecipients,
-		...(template.kind === "location_monthly"
-			? {
-					Attachments: [
-						locationCsvAttachment(body, String(values.month ?? "")),
-					],
-				}
-			: {}),
+		...(attachment ? { Attachments: [attachment] } : {}),
 	};
 	return {
 		kind: template.kind,

@@ -176,7 +176,11 @@ export function isNewHireKind(kind: TemplateKind) {
 }
 
 export function isAddressListKind(kind: TemplateKind) {
-	return kind === "location_monthly" || kind === "new_hire_weekly";
+	return isLocationKind(kind) || kind === "new_hire_weekly";
+}
+
+export function templateAttachesCsv(kind: TemplateKind) {
+	return isLocationKind(kind);
 }
 
 export function isFixedRecipientKind(kind: TemplateKind) {
@@ -187,7 +191,7 @@ export function isMonthlyKind(kind: TemplateKind) {
 	return (
 		kind === "manager_monthly" ||
 		kind === "bll_monthly" ||
-		kind === "location_monthly" ||
+		isLocationKind(kind) ||
 		kind === "ceo_bll_birthday"
 	);
 }

@@ -41,7 +41,7 @@ import type {
 	UpcomingPerson,
 	UpcomingSend,
 } from "#/lib/types";
-import { milestoneTypeForTemplate } from "#/lib/types";
+import { isLocationKind, milestoneTypeForTemplate } from "#/lib/types";
 
 const FORECAST_MONTHS = 3;
 
@@ -545,7 +545,7 @@ export function upcomingSends(
 			sends.push(...managerMonthSends(template, employees, fromIso));
 		} else if (template.kind === "bll_monthly") {
 			sends.push(...bllMonthSends(template, employees, fromIso));
-		} else if (template.kind === "location_monthly") {
+		} else if (isLocationKind(template.kind)) {
 			sends.push(...locationMonthSends(template, employees, fromIso));
 		} else if (template.kind === "new_hire_weekly") {
 			sends.push(...newHireWeekSends(template, employees, fromIso));

@@ -1,8 +1,8 @@
-import { stripFormatTags } from "#/lib/email-format";
-import { parseEmployeeList } from "#/lib/email-preview";
+import type { TemplateKind } from "#/lib/types";
+import { isLocationKind } from "#/lib/types";
 import type { ServiceBusAttachment } from "#/server/serviceBus";
 
-type LocationCsvRow = {
+export type LocationCsvRow = {
 	state: string;
 	office: string;
 	name: string;
@@ -11,17 +11,14 @@ type LocationCsvRow = {
 	years: string;
 };
 
+export type CsvColumn<T> = {
+	header: string;
+	value: (row: T) => string;
+};
+
 function csvCell(value: string) {
 	if (/[",\r\n]/.test(value)) return `"${value.replaceAll('"', '""')}"`;
 	return value;
-}
-
-function paragraphs(text: string) {
-	return text
-		.replace(/\r\n/g, "\n")
-		.split(/\n{2,}/)
-		.map((part) => part.trim())
-		.filter(Boolean);
 }
 
 function milestoneLabel(kind: LocationCsvRow["kind"]) {
@@ -30,53 +27,35 @@ function milestoneLabel(kind: LocationCsvRow["kind"]) {
 	return "Anniversary";
 }
 
-export function locationTableRows(body: string): LocationCsvRow[] {
-	const rows: LocationCsvRow[] = [];
-	for (const paragraph of paragraphs(body)) {
-		const list = parseEmployeeList(stripFormatTags(paragraph));
-		if (!list) continue;
-		const state = list.title?.trim() ?? "";
-		for (const group of list.groups) {
-			const office = group.heading?.trim() ?? "";
-			for (const row of group.rows) {
-				rows.push({
-					state,
-					office,
-					name: row.name,
-					kind: row.kind,
-					date: row.date,
-					years: row.years,
-				});
-			}
-		}
-	}
-	return rows;
-}
-
-export function locationTableCsv(body: string) {
-	const rows = locationTableRows(body);
-	const showKind = new Set(rows.map((row) => row.kind)).size > 1;
-	const showYears = rows.some((row) => row.years);
-	const header = [
-		"State",
-		"Office",
-		"Teammate",
-		...(showKind ? ["Milestone"] : []),
-		"Date",
-		...(showYears ? ["Years"] : []),
-	];
+export function csvTable<T>(rows: T[], columns: Array<CsvColumn<T>>) {
 	const lines = [
-		header,
-		...rows.map((row) => [
-			row.state,
-			row.office,
-			row.name,
-			...(showKind ? [milestoneLabel(row.kind)] : []),
-			row.date,
-			...(showYears ? [row.years] : []),
-		]),
+		columns.map((column) => column.header),
+		...rows.map((row) => columns.map((column) => column.value(row))),
 	];
 	return `\uFEFF${lines.map((line) => line.map(csvCell).join(",")).join("\r\n")}\r\n`;
+}
+
+export function locationTableCsv(rows: LocationCsvRow[]) {
+	const showKind = new Set(rows.map((row) => row.kind)).size > 1;
+	const showYears = rows.some((row) => row.years);
+	const columns: Array<CsvColumn<LocationCsvRow>> = [
+		{ header: "State", value: (row) => row.state },
+		{ header: "Office", value: (row) => row.office },
+		{ header: "Teammate", value: (row) => row.name },
+		...(showKind
+			? [
+					{
+						header: "Milestone",
+						value: (row: LocationCsvRow) => milestoneLabel(row.kind),
+					},
+				]
+			: []),
+		{ header: "Date", value: (row) => row.date },
+		...(showYears
+			? [{ header: "Years", value: (row: LocationCsvRow) => row.years }]
+			: []),
+	];
+	return csvTable(rows, columns);
 }
 
 function fileSlug(value: string) {
@@ -87,19 +66,29 @@ function fileSlug(value: string) {
 		.replace(/^-|-$/g, "");
 }
 
-export function locationCsvAttachment(
-	body: string,
+export function csvFileName(kind: TemplateKind, month = "") {
+	const slug = fileSlug(month);
+	const base = kind.replaceAll("_", "-");
+	return slug ? `${base}-${slug}.csv` : `${base}.csv`;
+}
+
+export function csvAttachment(
+	kind: TemplateKind,
+	csv: string,
 	month = "",
 ): ServiceBusAttachment {
-	const slug = fileSlug(month);
-	const name = slug
-		? `location-birthdays-${slug}.csv`
-		: "location-birthdays.csv";
 	return {
-		Name: name,
+		Name: csvFileName(kind, month),
 		ContentType: "text/csv",
-		ContentBytes: Buffer.from(locationTableCsv(body), "utf8").toString(
-			"base64",
-		),
+		ContentBytes: Buffer.from(csv, "utf8").toString("base64"),
 	};
+}
+
+export function locationCsvAttachment(
+	rows: LocationCsvRow[],
+	kind: TemplateKind,
+	month = "",
+): ServiceBusAttachment | null {
+	if (!isLocationKind(kind)) return null;
+	return csvAttachment(kind, locationTableCsv(rows), month);
 }

@@ -1,6 +1,8 @@
 import { formatMonthDay } from "#/lib/dates";
+import type { LocationCsvRow } from "#/lib/location-csv";
 import { stateName } from "#/lib/offices";
 import type { EmployeeRow, MilestoneType, TemplateKind } from "#/lib/types";
+import { isLocationKind } from "#/lib/types";
 
 const COMPANY_ZONE = "America/New_York";
 
@@ -454,6 +456,7 @@ export type LocationPreviewValues = {
 	month: string;
 	count: number;
 	employeeList: string;
+	rows: LocationCsvRow[];
 };
 
 export type BllPreviewValues = {
@@ -601,6 +604,7 @@ export function locationMonthMarks(
 		groups.set(group, people);
 	}
 	const labels = [...groups.keys()].sort(compareLocationGroups);
+	const csvRows: LocationCsvRow[] = [];
 	const sections = labels.map((label) => {
 		const people = groups.get(label) ?? [];
 		const offices = new Map<string, typeof people>();
@@ -614,6 +618,23 @@ export function locationMonthMarks(
 		const blocks = officeLabels.map((office) => {
 			const officePeople = offices.get(office) ?? [];
 			officePeople.sort(comparePeopleByName);
+			for (const person of officePeople) {
+				csvRows.push({
+					state: label,
+					office,
+					name: person.displayName,
+					kind:
+						person.milestoneType === "hire" ? "hired" : person.milestoneType,
+					date:
+						person.milestoneType === "birthday"
+							? formatMonthDay(person.date)
+							: formatDate(person.date),
+					years:
+						person.milestoneType === "anniversary" && person.years != null
+							? String(person.years)
+							: "",
+				});
+			}
 			return `${office}\n${employeeListText(
 				officePeople.map((person) => ({ ...person, officeName: null })),
 				formatDate,
@@ -633,6 +654,7 @@ export function locationMonthMarks(
 		employeeList: sections.length
 			? sections.join("\n\n")
 			: `(No ${noun} this month.)`,
+		rows: csvRows,
 	};
 }
 
@@ -782,7 +804,7 @@ export function previewPlaceholders(
 				"• Alex Rivera — birthday January 12 · Virginia - Fairfax\n• Sam Ortiz — birthday January 20 · Ohio - Columbus",
 		};
 	}
-	if (kind === "location_monthly") {
+	if (isLocationKind(kind)) {
 		return {
 			state: "all states",
 			month: "January 2027",

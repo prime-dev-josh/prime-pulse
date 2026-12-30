@@ -14,7 +14,7 @@ Employee birthday and anniversary notes use a From/Until send window in `America
 
 The weekly new-hire digest sends every Friday. It lists everyone whose `HireDate` falls from Saturday through Friday, including the send day. To and CC are editable. Defaults are `kbergman@primeeng.com` and `jcopp@primeeng.com` on To, and `mqualls@primeeng.com` and `saul.bilancieri@primeeng.com` on CC. The list includes job title, office, and home address. `{{weekOf}}` is the Monday of that hire week. The default subject is `New hires for the week of {{weekOf}}`.
 
-The location birthday note also attaches a CSV of the same table in the email. The file includes headers for State, Office, Teammate, and Date.
+The location birthday note also attaches a CSV of the same table in the email. The file is built from the typed employee rows, not from the rendered body. Headers are State, Office, Teammate, and Date. The file name uses the template kind and month, such as `location-monthly-january-2027.csv`.
 
 **Calendar.** Live forecast of who would receive a note over the next 3 months, with tabs for All, Employee, Manager, BL Leader, Location, CEO, and New Hires. Every monthly digest in that window is included on its send day. Day badges count the notes going out that day, split by birthday, anniversary, and new hire. Employee lists are alphabetical by name. Nothing is mailed from Calendar.
 
@@ -34,6 +34,7 @@ Opens and clicks stop writing 90 days after the send is queued. An expired open 
 npm install
 az login
 npm run dev
+npm test
 ```
 
 The app is at http://localhost:3000. `az login` is how local SQL calls get a token. On App Service, the managed identity is used for SQL. Mail does not use that login. It uses the Service Bus connection string.
